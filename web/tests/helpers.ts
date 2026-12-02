@@ -28,11 +28,13 @@ export async function importMyPlan(page: Page) {
   await expect(page.locator('.snackbar')).toContainText('Importiert')
 }
 
-/** Opens the drawer when it isn't a sidebar. */
+/** Opens the drawer when it isn't a sidebar. Waits for the layout first: right after a load neither is there yet. */
 export async function people(page: Page) {
   const sidebar = page.locator('.sidebar')
+  const menu = page.getByRole('button', { name: 'Stundenpläne und Freunde' })
+  await expect(sidebar.or(menu).first()).toBeVisible()
   if (await sidebar.isVisible()) return sidebar
-  await page.getByRole('button', { name: 'Stundenpläne und Freunde' }).click()
+  await menu.click()
   return page.locator('.drawer')
 }
 
