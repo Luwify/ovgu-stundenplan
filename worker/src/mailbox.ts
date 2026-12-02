@@ -29,6 +29,8 @@ export async function handle(request: Request, env: Env): Promise<Response> {
   const url = new URL(request.url);
   const match = PATH.exec(url.pathname);
   if (!match) return respond(404);
+  // A dashboard deploy without the KV binding: say so instead of failing on every request.
+  if (!env.MAILBOXES) return respond(500, "KV binding MAILBOXES is missing", { "Content-Type": "text/plain" });
   if (request.method === "OPTIONS") {
     return cors["Access-Control-Allow-Origin"] ? respond(204, null, preflight()) : respond(403);
   }

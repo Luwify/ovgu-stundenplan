@@ -1,9 +1,11 @@
-// Checks a deployed mailbox Worker: node scripts/smoke.mjs https://<name>.<subdomain>.workers.dev
+// Checks a deployed mailbox Worker with plain Node (no npm, no packages):
+//   node worker/scripts/smoke.mjs https://<name>.<subdomain>.workers.dev [web app origin]
 // Uses one fresh random mailbox (1 KV write, a few reads, 1 delete) and deletes it again.
 import { webcrypto as crypto } from 'node:crypto'
 
 const base = (process.argv[2] ?? '').replace(/\/+$/, '')
-if (!/^https:\/\/[^/]+$/.test(base)) {
+const local = process.env.SMOKE_ALLOW_HTTP === '1' && /^http:\/\/(127\.0\.0\.1|localhost):\d+$/.test(base)
+if (!/^https:\/\/[^/]+$/.test(base) && !local) {
   console.error('usage: node scripts/smoke.mjs https://<worker host>')
   process.exit(2)
 }

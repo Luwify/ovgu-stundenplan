@@ -21,30 +21,53 @@ Rate limits per IP (IPv6: per /64), per Cloudflare location: 120 reads and 20 wr
 bindings. Without them, authenticated writes are counted in KV (key = part of a SHA-256 of the address, expires after
 2 minutes; 1 read + 1 write per allowed write), reads aren't limited.
 
+## Files
+- `src/` (TypeScript) is the source of truth; `test/` runs every request test against `src/` and against
+  `dist/worker.js`.
+- `dist/worker.js` is generated (`npm run build`): one plain ES module, no imports, only `export default { fetch }`.
+  It is what gets pasted into the dashboard. `npm test` fails when it doesn't match a fresh build of `src/`.
+- `wrangler.toml` is for local development and the tests (it declares the rate-limit bindings, which a dashboard
+  deploy doesn't have: there the Worker uses the KV counter).
+
 ## Development
 Node: the one Kotlin/JS downloads (`export PATH=$(ls -d ~/.gradle/nodejs/node-*/ | head -1)bin:$PATH`).
 
 ```sh
 npm ci
-npm test            # vitest inside the Workers runtime (Miniflare)
+npm run build       # src/ -> dist/worker.js
+npm test            # dist check + vitest inside the Workers runtime (Miniflare)
 npm run check       # tsc
 npx wrangler dev    # local server on http://localhost:8787
-node scripts/smoke.mjs https://<worker host>   # checks a deployed Worker (one throwaway mailbox)
 ```
 
-## Deploy (Cloudflare free plan)
-1. Create a free Cloudflare account. No domain is needed (the Worker runs on `*.workers.dev`).
-2. In `worker/`: `npm ci`, then `npx wrangler login` (opens the browser to authorize Wrangler).
-3. `npx wrangler kv namespace create MAILBOXES` and put the printed `id` into `wrangler.toml`
-   (`[[kv_namespaces]]`, replacing `REPLACE_WITH_KV_NAMESPACE_ID`). The id is not a secret.
-4. Optional: change `name` in `wrangler.toml`. The URL is `https://<name>.<account subdomain>.workers.dev`, and both
-   parts end up in the apps, so pick neutral names. Wrangler asks for the account subdomain on the first deploy if
-   the account has none yet.
-5. `npx wrangler deploy`. If it refuses the `[[ratelimits]]` blocks (not available on the plan), delete both blocks
-   and deploy again: the Worker then uses the KV fallback.
-6. `node scripts/smoke.mjs https://<name>.<subdomain>.workers.dev` must print `all checks passed`.
-7. In the dashboard (Workers & Pages → the Worker → Settings → Observability): Workers Logs and Traces off, no
-   Logpush, no tail Workers.
+## Deploy in the Cloudflare dashboard (free plan, no npm)
+Menu names as of 2026-12; Cloudflare moves them now and then.
 
-Updating: `npx wrangler deploy` again. Removing everything: `npx wrangler delete` and
-`npx wrangler kv namespace delete --binding MAILBOXES`.
+1. Account: sign up / log in at dash.cloudflare.com. No domain is needed.
+2. KV namespace: **Storage & databases → Workers KV → Create** (namespace / instance), name it e.g.
+   `stundenplan-mailboxes`.
+3. Worker: **Compute → Workers & Pages → Create → Worker → Start with Hello World**, name it (the name is part of
+   the URL `https://<name>.<account subdomain>.workers.dev`, which ends up in the apps: pick a neutral one), **Deploy**.
+   If the account has no workers.dev subdomain yet, the dashboard asks for one: also neutral.
+4. Code: on the Worker, **Edit code**, select everything in `worker.js`, paste the whole of `worker/dist/worker.js`,
+   **Deploy**.
+5. KV binding: Worker → **Bindings → Add binding → KV namespace**: variable name `MAILBOXES` (exactly), namespace =
+   the one from step 2 → **Add binding** / **Deploy**.
+6. CORS origin: Worker → **Settings → Variables and Secrets → Add**: type **Text**, name `ALLOWED_ORIGINS`, value
+   `https://luwify.github.io` (several origins: comma-separated) → **Deploy**.
+7. No logs: Worker → **Settings → Observability**: Workers Logs **disabled**, Traces **disabled**, Logpush off; no
+   Tail Workers. **Settings → Domains & Routes**: workers.dev **enabled**, Preview URLs **disabled**.
+8. Check it (a throwaway mailbox, deleted again), with either
+   - curl: `worker/scripts/smoke.sh https://<name>.<subdomain>.workers.dev` (needs curl, openssl, coreutils), or
+   - Node, no packages: `node worker/scripts/smoke.mjs https://<name>.<subdomain>.workers.dev`
+     (Node from `~/.gradle/nodejs/node-*/bin/` works).
+
+   Both end with `all checks passed`. `KV binding MAILBOXES is missing` = step 5 isn't done or not deployed.
+
+Updating: paste the new `dist/worker.js` (step 4). Removing everything: delete the Worker (Settings → Delete) and the
+KV namespace.
+
+## Deploy with Wrangler (alternative)
+`npx wrangler login`, `npx wrangler kv namespace create MAILBOXES` (put the id into `wrangler.toml`),
+`npx wrangler deploy` (with the rate-limit bindings; if the plan refuses them, delete both `[[ratelimits]]` blocks),
+then the smoke check above.

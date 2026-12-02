@@ -5,14 +5,15 @@
   "license": "GPL-3.0-or-later",
   "type": "module",
   "scripts": {
-    "test": "vitest run",
+    "build": "node scripts/build.mjs",
+    "test": "node scripts/build.mjs --check && vitest run",
     "check": "tsc --noEmit",
-    "dev": "wrangler dev",
-    "deploy": "wrangler deploy"
+    "dev": "wrangler dev"
   },
   "devDependencies": {
     "@cloudflare/vitest-plugin": "1.10.2",
     "@cloudflare/workers-types": "5.20261201.1",
+    "esbuild": "0.28.2",
     "typescript": "5.9.3",
     "vitest": "5.1.2",
     "wrangler": "4.170.0"
