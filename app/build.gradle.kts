@@ -64,7 +64,11 @@ android {
     buildTypes {
         debug {
             // Installs beside the real app (own data), for tests with fake data. Never test on de.luwify.stundenplanmd.
-            applicationIdSuffix = ".preview"
+            // `-PtestCopy=a` (one letter) builds another test copy instead, `.autotesta` "Stundenplan Test A": two of
+            // them on one phone stand in for two people (automatic updates); never the real app, never `.preview`.
+            val testCopy = providers.gradleProperty("testCopy").orNull?.takeIf { it.matches(Regex("[a-z]")) }
+            applicationIdSuffix = if (testCopy == null) ".preview" else ".autotest$testCopy"
+            manifestPlaceholders["testLabel"] = if (testCopy == null) "@string/launcher_label" else "Stundenplan Test ${testCopy.uppercase()}"
         }
         release {
             isMinifyEnabled = true

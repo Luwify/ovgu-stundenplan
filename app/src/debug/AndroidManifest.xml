@@ -1,5 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
-    <!-- Debug only: local test server for the update flow (see BuildUpdateSource in src/debug). -->
-    <application android:networkSecurityConfig="@xml/network_security_config" />
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+    <!-- Debug only: local test server for the update flow (see BuildUpdateSource in src/debug). The label is
+         "Stundenplan Preview", or "Stundenplan Test A" for a test copy (-PtestCopy=a, app/build.gradle.kts). -->
+    <application
+        android:label="${testLabel}"
+        android:networkSecurityConfig="@xml/network_security_config"
+        tools:replace="android:label" />
 </manifest>

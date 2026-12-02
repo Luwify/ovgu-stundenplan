@@ -37,6 +37,14 @@ for everything here.
     a friend's share file. Copy with `run-as <pkg> cp` into `files/plans/` before the first start (app stopped).
   - Screenshots of the animated code of builds before 1.6.0 don't read pixel-exact (1 px seams from a half-pixel
     origin); downscale those like a camera (60 %, Lanczos) before `:core:qrTool read`/`singles`.
+- Two people on one device (automatic updates): `./gradlew assembleDebug -PtestCopy=a` (and `=b`) builds test copies
+  `de.luwify.stundenplanmd.autotesta` / `.autotestb` ("Stundenplan Test A/B", own data, debug build), never the real app
+  or `.preview`; seed each like the `.preview` copy (give B another `share.id`/`name`), uninstall both afterwards.
+  `./gradlew :core:qrTool --args="read --out <text file> <png>..."` reads a screenshot (or animated frames) like the
+  app's scanner and writes the share text, to open in the other copy (`run-as` copy into `cache/`, `am start -a VIEW -t
+  application/octet-stream`); the summary shows the share's mailbox and seq, and for an unread image which binarizers
+  read it. `qrTool probe <text file>` shows the app's mask choice for a share text and, per mask, what the
+  readability check and the scanner read at 3 and 6 px per module.
 - Device testing with fake data: debug build (`<pkg>` = `de.luwify.stundenplanmd.preview`), `adb push` the fixture
   to /data/local/tmp, `run-as` copy into `cache/`,
   `am start -a VIEW -t text/calendar -d file:///data/user/0/<pkg>/cache/...`. Uninstall that copy afterwards (never

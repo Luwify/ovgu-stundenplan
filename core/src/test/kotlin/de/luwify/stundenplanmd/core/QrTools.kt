@@ -51,14 +51,22 @@ private fun image(code: QRCode, cell: Int = 6): BufferedImage {
 }
 
 /** The app's scanner: QR only, TRY_HARDER, HybridBinarizer (QrScreens). */
-private fun read(img: BufferedImage): String? = try {
+private fun read(img: BufferedImage): String? = read(img, HybridBinarizer(BufferedImageLuminanceSource(img)))
+
+private fun read(img: BufferedImage, binarizer: com.google.zxing.Binarizer): String? = try {
     QRCodeReader().decode(
-        BinaryBitmap(HybridBinarizer(BufferedImageLuminanceSource(img))),
+        BinaryBitmap(binarizer),
         mapOf(DecodeHintType.POSSIBLE_FORMATS to listOf(BarcodeFormat.QR_CODE), DecodeHintType.TRY_HARDER to true),
     ).text
 } catch (e: ReaderException) {
     null
 }
+
+/** Which binarizers read [img]: the app's scanner uses only the hybrid one, its readability check accepts either. */
+private fun binarizers(img: BufferedImage): String = listOfNotNull(
+    "hybrid".takeIf { read(img) != null },
+    "global".takeIf { read(img, GlobalHistogramBinarizer(BufferedImageLuminanceSource(img))) != null },
+).joinToString(",")
 
 /** The app's ShareQr.readsBack: 3 px per module, hybrid then global histogram binarizer, TRY_HARDER. */
 private fun readsBack(code: QRCode, text: String): Boolean {
@@ -203,13 +211,13 @@ fun qrWrite(out: File) {
  * `./gradlew :core:qrRead --args="<image>..."`: reads screenshots as the app's scanner would (ZXing), collects frames
  * of an animated code, and prints JSON: per image whether it read, and the share it gives (name, events, version).
  */
-fun qrRead(files: List<File>) {
+fun qrRead(files: List<File>, out: File? = null) {
     val decoder = ShareFrames.Decoder()
     var single: String? = null
     val results = files.map { f ->
         val text = read(ImageIO.read(f))
         when {
-            text == null -> """{"file":"${f.name}","read":false}"""
+            text == null -> """{"file":"${f.name}","read":false,"binarizers":"${binarizers(ImageIO.read(f))}"}"""
             ShareFrames.isFrame(text) -> {
                 decoder.add(text)
                 val b = ShareFrames.frameBytes(text)!!
@@ -223,7 +231,13 @@ fun qrRead(files: List<File>) {
     val share = single ?: decoder.result?.let { ShareCodec.QR_PREFIX + de.luwify.stundenplanmd.core.share.Base45.encode(it) }
     val parsed = share?.let { ShareCodec.parse(it) }
     val summary = when (parsed) {
-        is ShareResult.Ok -> """{"ok":true,"name":"${parsed.plan.name}","events":${parsed.plan.events.size},"personId":"${parsed.plan.personId}","length":${share.length}}"""
+        is ShareResult.Ok -> {
+            // Device tests: the text as a scanner got it, to open in another copy (`am start -a VIEW` of a file).
+            out?.writeText(share)
+            val m = parsed.plan.mailbox
+            """{"ok":true,"name":"${parsed.plan.name}","events":${parsed.plan.events.size},"personId":"${parsed.plan.personId}","length":${share.length},""" +
+                """"mailbox":${if (m == null) "null" else """{"id":"${m.idText}","seq":${m.seq}}"""}}"""
+        }
         null -> """{"ok":false,"progress":${decoder.progress}}"""
         else -> """{"ok":false,"result":"$parsed"}"""
     }
@@ -254,7 +268,19 @@ fun main(args: Array<String>) {
             val text = read(ImageIO.read(File(path)))
             """{"file":"${File(path).name}","text":${if (text == null) "null" else "\"$text\""}}"""
         })
-        "read" -> qrRead(args.drop(1).map(::File))
+        // read [--out <text file>] <png>...: decode like the app's scanner (one code or animated frames).
+        // probe <text file>: the app's mask choice for that text, and per mask what the check and the scanner read.
+        "probe" -> {
+            val text = File(args[1]).readText()
+            val chosen = readable(text)
+            println("""{"version":${chosen.version.versionNumber},"default":${encode(text).maskPattern},"chosen":${chosen.maskPattern}}""")
+            for (mask in 0..7) {
+                val c = encode(text, mask)
+                val hybrid = (listOf(3, 6)).joinToString(",") { cell -> "$cell:${read(image(c, cell)) == text}" }
+                println("""{"mask":$mask,"check":${readsBack(c, text)},"hybrid":"$hybrid","global":${read(image(c, 6), GlobalHistogramBinarizer(BufferedImageLuminanceSource(image(c, 6)))) == text}}""")
+            }
+        }
+        "read" -> if (args.getOrNull(1) == "--out") qrRead(args.drop(3).map(::File), File(args[2])) else qrRead(args.drop(1).map(::File))
         "file" -> args.drop(1).forEach { path ->
             when (val r = ShareCodec.parse(File(path).readBytes())) {
                 is ShareResult.Ok -> println("""{"file":"${File(path).name}","ok":true,"name":"${r.plan.name}","events":${r.plan.events.size}}""")
