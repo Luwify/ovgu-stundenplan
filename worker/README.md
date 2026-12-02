@@ -10,8 +10,8 @@ share and never reaches this server. The Worker sees encrypted bytes, their size
 | Request | Answer |
 |---|---|
 | `GET` (optional `?etag=<etag>`) | 200 blob + `ETag`, 304 if `etag` is current, 404 |
-| `PUT` + `Authorization: Bearer <token>` (32 bytes, base64url), body ≤ 64 KiB starting with `SPMB` 0x01 | 204 + `ETag`; 401 no/unusable token, 403 token doesn't hash to the id, 400 not an envelope, 413 too large |
-| `DELETE` + the same header | 204 (also when nothing was there) |
+| `PUT` + `Authorization: Bearer <token>` (32 bytes, base64url), body ≤ 64 KiB starting with `SPMB` 0x01 | 204 + `ETag`; 401 no/unusable token, 403 token doesn't hash to the id, 400 not an envelope, 413 too large, 410 the mailbox was deleted (never written again) |
+| `DELETE` + the same header | 204 (also when nothing was there); leaves a tombstone for 2 years (GET 404, PUT 410) |
 | `OPTIONS` | CORS preflight for `ALLOWED_ORIGINS` only |
 
 Every write sets the expiry to 180 days. 429 (rate limit) and 503 (KV error, e.g. the free plan's daily write quota)

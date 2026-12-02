@@ -14,6 +14,11 @@ export const MAX_BLOB = 64 * 1024;
 /** Envelope header + GCM tag: magic "SPMB", version 1, seq (8), nonce (12), tag (16). */
 export const MIN_BLOB = 4 + 1 + 8 + 12 + 16;
 export const TTL_SECONDS = 180 * 24 * 60 * 60;
+/**
+ * A deleted mailbox leaves a tombstone this long: a PUT with its token then gets 410, so a device with an old copy of
+ * the token (a restored backup, a second phone) can't bring back a mailbox its owner turned off or replaced.
+ */
+export const TOMBSTONE_TTL_SECONDS = 2 * 365 * 24 * 60 * 60;
 /** Fallback limit (no rate-limit binding): authenticated writes per IP and minute. */
 export const FALLBACK_WRITES_PER_MINUTE = 20;
 
@@ -41,13 +46,13 @@ export async function handle(request: Request, env: Env): Promise<Response> {
   switch (request.method) {
     case "GET": {
       if (env.RL_READ && !(await env.RL_READ.limit({ key: ip })).success) return respond(429, null, retry());
-      let found: KVNamespaceGetWithMetadataResult<ArrayBuffer, { etag?: string }>;
+      let found: KVNamespaceGetWithMetadataResult<ArrayBuffer, Meta>;
       try {
-        found = await env.MAILBOXES.getWithMetadata<{ etag?: string }>(id, { type: "arrayBuffer" });
+        found = await env.MAILBOXES.getWithMetadata<Meta>(id, { type: "arrayBuffer" });
       } catch {
         return respond(503, null, retry());
       }
-      if (found.value === null) return respond(404);
+      if (found.value === null || found.metadata?.deleted) return respond(404);
       const etag = found.metadata?.etag ?? (await digest(new Uint8Array(found.value))).etag;
       const headers = { ETag: `"${etag}"` };
       if (url.searchParams.get("etag") === etag) return respond(304, null, headers);
@@ -59,14 +64,24 @@ export async function handle(request: Request, env: Env): Promise<Response> {
       if (auth !== "ok") return respond(auth, null, auth === 401 ? { "WWW-Authenticate": "Bearer" } : {});
       // Only authenticated writes reach the limiter, so the KV fallback never spends a write on a rejected request.
       if (!(await allowWrite(env, ip))) return respond(429, null, retry());
+      let deleted: boolean;
+      try {
+        deleted = (await env.MAILBOXES.getWithMetadata<Meta>(id, { type: "arrayBuffer" })).metadata?.deleted === true;
+      } catch {
+        return respond(503, null, retry());
+      }
       if (request.method === "DELETE") {
+        if (deleted) return respond(204);
         try {
-          await env.MAILBOXES.delete(id);
+          // The blob is replaced by an empty tombstone (no content, nothing about the owner).
+          await env.MAILBOXES.put(id, new Uint8Array(0), { expirationTtl: TOMBSTONE_TTL_SECONDS, metadata: { deleted: true } });
         } catch {
           return respond(503, null, retry());
         }
         return respond(204);
       }
+      // Deleted by its owner: never written again (the device turns sending off and can make a new mailbox).
+      if (deleted) return respond(410);
       const body = await readCapped(request, MAX_BLOB);
       if (body === null) return respond(413);
       if (body.length < MIN_BLOB || MAGIC.some((b, i) => body[i] !== b)) return respond(400);
@@ -83,6 +98,9 @@ export async function handle(request: Request, env: Env): Promise<Response> {
       return respond(405, null, { Allow: "GET, PUT, DELETE, OPTIONS" });
   }
 }
+
+/** KV metadata: the blob's ETag, or a tombstone ([TOMBSTONE_TTL_SECONDS]). */
+type Meta = { etag?: string; deleted?: boolean };
 
 /** 43 base64url characters that decode to 32 bytes and are their canonical encoding (one key per id). */
 export function validId(id: string): boolean {

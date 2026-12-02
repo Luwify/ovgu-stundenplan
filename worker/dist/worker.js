@@ -7,6 +7,7 @@
 var MAX_BLOB = 64 * 1024;
 var MIN_BLOB = 4 + 1 + 8 + 12 + 16;
 var TTL_SECONDS = 180 * 24 * 60 * 60;
+var TOMBSTONE_TTL_SECONDS = 2 * 365 * 24 * 60 * 60;
 var FALLBACK_WRITES_PER_MINUTE = 20;
 var MAGIC = [83, 80, 77, 66, 1];
 var ID = /^[A-Za-z0-9_-]{43}$/;
@@ -33,7 +34,7 @@ async function handle(request, env) {
       } catch {
         return respond(503, null, retry());
       }
-      if (found.value === null) return respond(404);
+      if (found.value === null || found.metadata?.deleted) return respond(404);
       const etag = found.metadata?.etag ?? (await digest(new Uint8Array(found.value))).etag;
       const headers = { ETag: `"${etag}"` };
       if (url.searchParams.get("etag") === etag) return respond(304, null, headers);
@@ -44,14 +45,22 @@ async function handle(request, env) {
       const auth = await authorize(request, id);
       if (auth !== "ok") return respond(auth, null, auth === 401 ? { "WWW-Authenticate": "Bearer" } : {});
       if (!await allowWrite(env, ip)) return respond(429, null, retry());
+      let deleted;
+      try {
+        deleted = (await env.MAILBOXES.getWithMetadata(id, { type: "arrayBuffer" })).metadata?.deleted === true;
+      } catch {
+        return respond(503, null, retry());
+      }
       if (request.method === "DELETE") {
+        if (deleted) return respond(204);
         try {
-          await env.MAILBOXES.delete(id);
+          await env.MAILBOXES.put(id, new Uint8Array(0), { expirationTtl: TOMBSTONE_TTL_SECONDS, metadata: { deleted: true } });
         } catch {
           return respond(503, null, retry());
         }
         return respond(204);
       }
+      if (deleted) return respond(410);
       const body = await readCapped(request, MAX_BLOB);
       if (body === null) return respond(413);
       if (body.length < MIN_BLOB || MAGIC.some((b, i) => body[i] !== b)) return respond(400);

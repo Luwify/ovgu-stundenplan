@@ -215,6 +215,22 @@ describe.each(targets)("%s", (_, fetchWith) => {
       expect((await del()).status).toBe(204);
     });
 
+    it("never takes a deleted mailbox back (tombstone: PUT 410, GET 404)", async () => {
+      const { id, token } = await mailbox();
+      await put(id, token, blob());
+      expect((await call(id, { method: "DELETE", headers: { Authorization: `Bearer ${token}` } })).status).toBe(204);
+      // A device with an old copy of the token (a restored backup, a second phone) can't bring it back.
+      expect((await put(id, token, blob())).status).toBe(410);
+      expect((await call(id)).status).toBe(404);
+      // The tombstone holds nothing: no content, only the flag.
+      const { value, metadata } = await env0.MAILBOXES.getWithMetadata(id, { type: "arrayBuffer" });
+      expect((value as ArrayBuffer).byteLength).toBe(0);
+      expect(metadata).toEqual({ deleted: true });
+      // Without the token nothing changes: 401/403 before the tombstone matters.
+      const other = await mailbox();
+      expect((await put(id, other.token, blob())).status).toBe(403);
+    });
+
     it("stores nothing but the blob under the id (no token, no IP, no time)", async () => {
       const { id, token } = await mailbox();
       await put(id, token, blob(), { "CF-Connecting-IP": "203.0.113.9" });
