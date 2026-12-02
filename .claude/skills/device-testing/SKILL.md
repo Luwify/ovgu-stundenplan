@@ -43,8 +43,9 @@ for everything here.
   `./gradlew :core:qrTool --args="read --out <text file> <png>..."` reads a screenshot (or animated frames) like the
   app's scanner and writes the share text, to open in the other copy (`run-as` copy into `cache/`, `am start -a VIEW -t
   application/octet-stream`); the summary shows the share's mailbox and seq, and for an unread image which binarizers
-  read it. `qrTool probe <text file>` shows the app's mask choice for a share text and, per mask, what the
-  readability check and the scanner read at 3 and 6 px per module.
+  read it. `qrTool probe <text file>` shows the app's mask choice for a share text and, per mask, which mask-check
+  images (2–8 px per module, camera-like) read back; `qrTool rows <text file> <mask>` gives the modules to compare
+  with a screenshot.
 - Device testing with fake data: debug build (`<pkg>` = `de.luwify.stundenplanmd.preview`), `adb push` the fixture
   to /data/local/tmp, `run-as` copy into `cache/`,
   `am start -a VIEW -t text/calendar -d file:///data/user/0/<pkg>/cache/...`. Uninstall that copy afterwards (never

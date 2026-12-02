@@ -1,14 +1,15 @@
 // Node check of the web's QR encoder against the app's (bundled with esbuild by scripts/qrcheck.sh):
 //   node qrcheck.mjs <texts.json from `:core:qrTool texts`> <out dir>
-// For every plan variant: the web's default code must equal ZXing-Java's module by module, the mask self-check
-// (readableQr) must decide as the app's ShareQr.readable and give a code both decoders read, and the chosen code is
-// written as PNG for `:core:qrTool singles`.
+// For every plan: the web's default code must equal ZXing-Java's module by module, ZXing's port must give ZXing-Java's
+// verdict on every mask-check image (`:core` QrImages, the same bytes), readableQr must pick the app's mask
+// (ShareQr.readable = `:core` QrMask), and the chosen code is written as PNG for `:core:qrTool singles`. jsQR (the web's
+// scanner) on the chosen code at 3 and 6 px is reported; it can't take part in the choice (the app has no jsQR).
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import pako from 'pako'
-import { encodeQr, jsqrReads, readableQr, zxingReads, type QrMatrix } from '../../src/qr'
+import { QR_IMAGES, encodeQr, jsqrReads, readableQr, zxingReadsEach, zxingReadsImages, type QrMatrix } from '../../src/qr'
 
-interface JvmText { id: string; text: string; version: number; defaultMask: number; defaultReads: boolean; readableMask: number; matrix: string }
+interface JvmText { id: string; text: string; version: number; defaultMask: number; defaultReads: boolean; defaultEach: boolean[]; readableMask: number; readableAll: boolean; matrix: string }
 
 const [textsPath, out] = process.argv.slice(2)
 const texts: JvmText[] = JSON.parse(readFileSync(textsPath, 'utf8'))
@@ -42,24 +43,28 @@ function png(m: QrMatrix, cell = 6): Buffer {
 }
 
 let failed = 0
+let jsqrMisses = 0
+let slowest = 0
 const report = texts.map((t) => {
   const plain = encodeQr(t.text)!
   const same = rows(plain) === t.matrix && plain.mask === t.defaultMask && plain.version === t.version
+  const each = zxingReadsEach(plain, t.text)
+  const sameVerdicts = each.length === t.defaultEach.length && each.every((v, i) => v === t.defaultEach[i])
   const started = performance.now()
   const pick = readableQr(t.text)!
   const ms = Math.round(performance.now() - started)
-  const zx = zxingReads(pick, t.text)
-  const jq = jsqrReads(pick, t.text)
+  slowest = Math.max(slowest, ms)
+  const all = zxingReadsImages(pick, t.text) === QR_IMAGES
+  const jsqr = [3, 6].map((cell) => jsqrReads(pick, t.text, cell))
+  if (!jsqr.every(Boolean)) jsqrMisses++
   writeFileSync(join(out, `${t.id}.png`), png(pick))
-  // The same decision as the app's ShareQr.readable (ZXing-Java read-back), unless jsQR (the web's scanner) rejects
-  // the app's choice: then the web takes the next mask both read.
-  const appPick = encodeQr(t.text, t.readableMask)!
-  const sameChoice = pick.mask === t.readableMask || !jsqrReads(appPick, t.text)
-  const ok = same && zx && jq && sameChoice && zxingReads(plain, t.text) === t.defaultReads
+  const sameChoice = pick.mask === t.readableMask
+  const ok = same && sameVerdicts && sameChoice && all === t.readableAll
   if (!ok) failed++
-  return { id: t.id, version: t.version, sameAsZxingJava: same, defaultMask: plain.mask, defaultReadsJava: t.defaultReads, webDefaultZxing: zxingReads(plain, t.text), webDefaultJsqr: jsqrReads(plain, t.text), mask: pick.mask, javaMask: t.readableMask, sameChoice, zxing: zx, jsqr: jq, ms }
+  return { id: t.id, version: t.version, sameAsZxingJava: same, sameVerdicts, defaultMask: plain.mask, defaultEach: each, mask: pick.mask, javaMask: t.readableMask, sameChoice, readsAll: all, jsqr3and6: jsqr, ms }
 })
 writeFileSync(join(out, 'report.json'), JSON.stringify(report, null, 1))
 for (const r of report) console.log(JSON.stringify(r))
-console.log(failed ? `qrcheck: ${failed} of ${report.length} FAILED` : `qrcheck: all ${report.length} ok`)
+console.log(`qrcheck: jsQR missed the chosen code at 3 or 6 px in ${jsqrMisses} of ${report.length}; slowest choice ${slowest} ms`)
+console.log(failed ? `qrcheck: ${failed} of ${report.length} FAILED` : `qrcheck: all ${report.length} ok (same verdicts and masks as the app)`)
 process.exit(failed ? 1 : 0)

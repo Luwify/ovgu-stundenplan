@@ -107,9 +107,10 @@
   for the texts below), quiet zone inside, never larger than the screen; landscape: code left, name/Stand/hints
   right. `ui/ShareQr`: one code up to version 20 (`MAX_SINGLE_VERSION`), else the animation (version 12 at 6 fps);
   toggle "Als ein Code" / "Animiert" below, remembered in `ThemeSettings.qrMode` (key `qr_mode`, null = by size; not
-  in the backup); one code only when it fits at all (v40). Before showing one code `ShareQr.readable` renders it and
-  reads it back with ZXing's camera detector, switching the mask if needed (some masks fail even on perfect
-  images). `QrCode` draws on whole pixels, module size and origin (`ShareQr.layout`; a half-pixel origin left 1 px seams
+  in the backup); one code only when it fits at all (v40). Before showing one code `ShareQr.readable` (= `:core` `share/jvm/QrMask`,
+  off the main thread) reads it back with ZXing's camera detector from every `QrImages` image (2–8 px per module and a
+  camera-like one), switching the mask if needed: some masks fail at some scales even on perfect images (a version-33
+  code read at 3 px but not at the 6 px a phone showed it at). The web makes the same choice (web/CLAUDE.md). `QrCode` draws on whole pixels, module size and origin (`ShareQr.layout`; a half-pixel origin left 1 px seams
   that broke ZXing's hybrid binarizer and jsQR, seen on version-12 frames until 1.6.0; `ShareQrTest` reads frames
   rasterized at 100 % for many sizes).
   Scanner: frames go to a `ShareFrames.Decoder` (progress "Animierter Code: 62 %"), the finished payload into the

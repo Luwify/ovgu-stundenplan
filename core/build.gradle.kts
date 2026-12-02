@@ -36,6 +36,8 @@ kotlin {
         }
         jvmMain {
             kotlin.srcDir("src/main/kotlin")
+            // ZXing-Java for the QR mask choice (share/jvm/QrMask, the app's ShareQr calls it); the app ships it anyway.
+            dependencies { implementation(libs.zxing.core) }
         }
         jvmTest {
             kotlin.srcDir("src/test/kotlin")
@@ -49,6 +51,8 @@ kotlin {
             kotlin.exclude("de/luwify/stundenplanmd/core/update/**")
             // The JVM's mailbox crypto (javax.crypto); the JS build has its own on WebCrypto (jsMain sync/).
             kotlin.exclude("de/luwify/stundenplanmd/core/sync/jvm/**")
+            // ZXing-Java's QR mask choice; the web has the same rule on the ZXing port (web/src/qr.ts).
+            kotlin.exclude("de/luwify/stundenplanmd/core/share/jvm/**")
             dependencies { implementation(npm("pako", "2.1.0")) }
         }
         jsTest {

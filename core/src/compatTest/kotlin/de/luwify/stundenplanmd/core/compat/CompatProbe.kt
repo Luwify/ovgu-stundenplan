@@ -129,6 +129,16 @@ object CompatProbe {
     }
 
     /** name -> value, in a fixed order. */
+    /** Side and CRC32 of every [de.luwify.stundenplanmd.core.share.QrImages] image of two pseudo-random matrices. */
+    private fun qrImages(): String = listOf(21, 45).joinToString("\n") { size ->
+        var x = 0x2545F491L + size
+        val dark = BooleanArray(size * size) { x = (x * 6364136223846793005L + 1442695040888963407L); (x ushr 33) and 1L == 1L }
+        (0 until de.luwify.stundenplanmd.core.share.QrImages.COUNT).joinToString(" ") { i ->
+            val img = de.luwify.stundenplanmd.core.share.QrImages.image(dark, size, i)
+            "${img.side}:${java.util.zip.CRC32().apply { update(img.pixels) }.value}"
+        }
+    }
+
     fun describe(ics: String): List<Pair<String, String>> {
         val out = mutableListOf<Pair<String, String>>()
         out += "time" to time()
@@ -155,6 +165,11 @@ object CompatProbe {
         out += "legacyQrText:me" to ShareCodec.payload(mine, complete = false).let(::b64)
         val enc = ShareFrames.Encoder(qr)
         out += "frames:me" to (0 until enc.k + 3).joinToString("\n") { enc.frame(it) }
+        // My share with "Notizen teilen" on: format 6 with the notes section.
+        val withNotes = de.luwify.stundenplanmd.core.store.StoreEdits.setShareNotes(d, true)
+        out += "qr:me:notes" to b64(ShareCodec.qrPayload(StoreOps.mySharedPlan(withNotes, withNotes.share, LocalDate.of(2026, 11, 3), NOW)!!))
+        // The images the QR mask choice reads (QrImages): the same bytes on both, so the app and the web pick the same mask.
+        out += "qrImages" to qrImages()
         val friend = Forwarding.of(d.person(FRIEND_ID)!!, d.planOf(FRIEND_ID)!!, LocalDate.of(2026, 11, 3), PlanZone)!!
         out += "qr:friend" to b64(ShareCodec.qrPayload(friend))
         out += "file:friend" to b64(ShareCodec.file(friend))

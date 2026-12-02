@@ -1,8 +1,8 @@
 import jsQR from 'jsqr'
+import { qrImage, qrImageCount } from './generated/core/stundenplan-core.mjs'
 import BinaryBitmap from '@zxing/library/esm/core/BinaryBitmap'
 import DecodeHintType from '@zxing/library/esm/core/DecodeHintType'
 import RGBLuminanceSource from '@zxing/library/esm/core/RGBLuminanceSource'
-import GlobalHistogramBinarizer from '@zxing/library/esm/core/common/GlobalHistogramBinarizer'
 import HybridBinarizer from '@zxing/library/esm/core/common/HybridBinarizer'
 import QRCodeReader from '@zxing/library/esm/core/qrcode/QRCodeReader'
 import FinderPatternFinder from '@zxing/library/esm/core/qrcode/detector/FinderPatternFinder'
@@ -147,40 +147,67 @@ function luminance(m: QrMatrix, cell: number): { lum: Uint8ClampedArray; side: n
   return { lum, side }
 }
 
-/** The app's ShareQr.readsBack: rendered at 3 px per module, read by ZXing's camera detector (no pure-image path). */
-export function zxingReads(m: QrMatrix, text: string): boolean {
-  const { lum, side } = luminance(m, 3)
-  const source = new RGBLuminanceSource(lum, side, side)
-  const hints = new Map([[DecodeHintType.TRY_HARDER, true]])
-  for (const binarizer of [new HybridBinarizer(source), new GlobalHistogramBinarizer(source)]) {
-    try {
-      if (new QRCodeReader().decode(new BinaryBitmap(binarizer), hints).getText() === text) return true
-    } catch {
-      // not read with this binarizer
-    }
-  }
-  return false
+/** The images the mask choice reads (`:core` QrImages: 2–8 px per module and a camera-like one), the app's bytes. */
+export const QR_IMAGES = qrImageCount()
+export function qrImageOf(m: QrMatrix, index: number): { lum: Uint8ClampedArray; side: number } {
+  const dark = new Int8Array(m.size * m.size)
+  for (let r = 0; r < m.size; r++) for (let c = 0; c < m.size; c++) if (m.dark(r, c)) dark[r * m.size + c] = 1
+  const px = qrImage(m.size, dark, index)
+  return { lum: new Uint8ClampedArray(px.buffer, px.byteOffset, px.length), side: Math.round(Math.sqrt(px.length)) }
 }
 
-/** The web scanner's decoder (jsQR, as in Scanner.tsx) on the same rendering. */
-export function jsqrReads(m: QrMatrix, text: string): boolean {
-  const { lum, side } = luminance(m, 3)
+/** ZXing's camera detector as the app's scanner (HybridBinarizer, TRY_HARDER, no pure-image path) on one image. */
+function zxingReadsImage(lum: Uint8ClampedArray, side: number, text: string): boolean {
+  try {
+    const hints = new Map([[DecodeHintType.TRY_HARDER, true]])
+    return new QRCodeReader().decode(new BinaryBitmap(new HybridBinarizer(new RGBLuminanceSource(lum, side, side))), hints).getText() === text
+  } catch {
+    return false
+  }
+}
+
+/** How many QR_IMAGES images of [m] ZXing reads back as [text] ([stopAtFailure]: up to the first failure). */
+export function zxingReadsImages(m: QrMatrix, text: string, stopAtFailure = false): number {
+  let count = 0
+  for (let i = 0; i < QR_IMAGES; i++) {
+    const { lum, side } = qrImageOf(m, i)
+    if (zxingReadsImage(lum, side, text)) count++
+    else if (stopAtFailure) return count
+  }
+  return count
+}
+
+/** Per image whether ZXing reads it back (tests). */
+export function zxingReadsEach(m: QrMatrix, text: string): boolean[] {
+  return Array.from({ length: QR_IMAGES }, (_, i) => { const { lum, side } = qrImageOf(m, i); return zxingReadsImage(lum, side, text) })
+}
+
+/** The web scanner's decoder (jsQR, as in Scanner.tsx) on [m] at [cell] px per module (tests). */
+export function jsqrReads(m: QrMatrix, text: string, cell = 3): boolean {
+  const { lum, side } = luminance(m, cell)
   const rgba = new Uint8ClampedArray(side * side * 4)
   for (let i = 0; i < lum.length; i++) { rgba[i * 4] = rgba[i * 4 + 1] = rgba[i * 4 + 2] = lum[i]; rgba[i * 4 + 3] = 255 }
   return jsQR(rgba, side, side, { inversionAttempts: 'dontInvert' })?.data === text
 }
 
 /**
- * The app's ShareQr.readable for one code: the default mask if both decoders (the app's ZXing, the web's jsQR) read
- * it back, else the first other mask (0..7) that both read; failing that the first one ZXing reads (Android friends
- * are the usual receivers), else the default. [reads] is for tests.
+ * The app's ShareQr.readable (`:core` share/jvm/QrMask), the same decision: the default mask if ZXing reads it back
+ * from every QR_IMAGES image, else the first other mask (0..7) that does; if none does, the one that reads from the
+ * most (the first of them in that order).
  */
-export function readableQr(text: string, reads: (m: QrMatrix, text: string) => boolean = (m, t) => zxingReads(m, t) && jsqrReads(m, t)): QrMatrix | null {
+export function readableQr(text: string): QrMatrix | null {
   const code = encodeQr(text)
   if (!code) return null
-  if (reads(code, text)) return code
-  const others = [0, 1, 2, 3, 4, 5, 6, 7].filter((k) => k !== code.mask).map((k) => encodeQr(text, k)!)
-  return others.find((m) => reads(m, text)) ?? others.find((m) => zxingReads(m, text)) ?? (zxingReads(code, text) ? code : others.find((m) => jsqrReads(m, text)) ?? code)
+  const candidates = [code, ...[0, 1, 2, 3, 4, 5, 6, 7].filter((k) => k !== code.mask).map((k) => encodeQr(text, k)!)]
+  const full = candidates.find((m) => zxingReadsImages(m, text, true) === QR_IMAGES)
+  if (full) return full
+  let best = candidates[0]
+  let bestCount = -1
+  for (const m of candidates) {
+    const n = zxingReadsImages(m, text)
+    if (n > bestCount) { best = m; bestCount = n }
+  }
+  return best
 }
 
 /** Draws [m] dark on white with a 4-module quiet zone, on whole device pixels per module. */

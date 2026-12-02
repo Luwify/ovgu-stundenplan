@@ -30,12 +30,16 @@ working here). Not here: the APK updater (the service worker is the updater), th
 - QR codes (`qr.ts`): ZXing's JS port (@zxing/library 0.21.3, deep ESM imports), patched where it differs from the
   app's ZXing-Java 3.5 (`willFit` integer bytes, mask penalty rule 3 bounds, finder patterns: diagonal check on every
   candidate and the best-triangle selection), so the web's codes equal the app's module by module. One code goes
-  through `readableQr` = the app's `ShareQr.readable`: rendered at 3 px/module, read back by ZXing (hybrid, then global
-  histogram, TRY_HARDER) and jsQR (the web's scanner); default mask, else masks 0..7; frames use the default mask, as
-  in the app. `scripts/qrcheck.sh` (run by e2e.sh): `:core:qrTool texts` makes 34 plans (version 6–40, notes,
-  umlauts, my share with changes and hidden dates, a forwarded friend, 5 whose default mask ZXing-Java can't read
-  back) with Java's matrix and decision; the web must encode the same matrix, decide the same mask, and ZXing-Java
-  (`qrTool singles`) must read every chosen code. The Playwright test "one code whose default mask..." does the same
+  through `readableQr`, the same decision as the app's `ShareQr.readable` (`:core` `share/jvm/QrMask`): ZXing
+  (HybridBinarizer, TRY_HARDER, as the app's scanner) must read the code back from every `:core` `QrImages` image (2–8
+  px per module and a camera-like one: blurred, 60 %, lower contrast; WebCore `qrImage` gives the app's bytes); the
+  default mask, else the first of 0..7 that does, else the one read from the most images. jsQR can't take part (the
+  app has none); qrcheck reports it on the chosen codes. Frames use the default mask, as in the app. Synchronous: a
+  median 76 ms in Node, about 220 ms for the largest codes. `scripts/qrcheck.sh` (run by e2e.sh): `:core:qrTool texts`
+  makes 55 plans (version 6–40, notes, umlauts, my share with changes and hidden dates, a forwarded friend, 20 more
+  friend shares, the code a phone showed unreadably (`core/src/test/resources/qr/`), 5 whose default mask fails) with
+  Java's matrix, its verdict per image and its choice; the web must encode the same matrix, give the same verdict on
+  every image, pick the same mask, and ZXing-Java (`qrTool singles`) must read every chosen code. The Playwright test "one code whose default mask..." does the same
   in the browser for my plan (`meta.maskName`, share id fixed by stubbing getRandomValues).
 - Strings: `scripts/strings.mjs` copies every key of the app's `strings.xml` (de + en; minus updater, Mensa and APK
   sharing keys) into `src/generated/strings.ts` on every build; web-only strings are in `i18n.ts`. Language: German if the browser prefers

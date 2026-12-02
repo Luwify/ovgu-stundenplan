@@ -17,8 +17,9 @@
   the JDK's zlib so far) and checks `WebCore`. `:core:test` runs jvmTest + jsNodeTest.
 - `:core:webCore` syncs the optimized JS build (whole-program DCE, ES module) into `web/src/generated/core`.
 - `:core:qrTool` (QrTools.kt, ZXing on the test classpath only): `write <dir>` = fixtures for the web tests (a friend's
-  share as file, ZXing QR image and animated frames, an Android backup), `read <png>...` = decode like the app's
-  scanner, `file <share>` = read a share file.
+  share as file, ZXing QR image and animated frames, an Android backup), `read [--out <txt>] <png>...` = decode like the app's
+  scanner, `file <share>` = read a share file, `texts` = the plans of the web's QR check, `probe <txt>` = per mask
+  which `QrImages` images read, `maskstats <n>`, `rows <txt> <mask>`.
 
 ## Packages
 - `:core` (tests in `core/src/test`, fixture `lsf_scrubbed.ics`):
@@ -36,7 +37,10 @@
     `dayPage` = the day pager's pages (the days each week shows), `dayToOpen`, `TodayView`), `DayLayout`, `NowStatus` (drawer now-line), `Together`
     (matching, `OccurrenceKey`), `Personal` (own changes resolved per occurrence, `PersonalChanges` editing + orphans),
     `Hiding` (what a `Schedule` leaves out, `forSharing`), `AddedCourses`/`Groups`, `FriendCourses` ("Zu meinem Plan"), `FreeGaps`/`FreeGap` (`DayPlan.gaps`: breaks of >= 45 min between occurrences, cancelled/hidden leave a gap), `HourScale` (hour height of the week grid: fill the height, minimum, margin).
-  - `share/`: `Base45` (RFC 9285), `ShareCodec` (`SharedPlan`, `ShareResult`, QR text / file, limits).
+  - `share/`: `Base45` (RFC 9285), `ShareCodec` (`SharedPlan`, `ShareResult`, QR text / file, limits), `QrImages`
+    (the images a single code must read from, integer math: the JVM and JS give the same bytes), `share/jvm/QrMask`
+    (JVM only, ZXing-Java in jvmMain: the mask choice the app uses; the web has the same rule in web/src/qr.ts,
+    `QrMaskTest` pins the phone's unreadable code from `src/test/resources/qr/`).
   - `store/`: `StoredData` + `MyShare` + `SubjectPalette` (default subject colors), `Migrations`, `BackupFormat` (the
     backup envelope; `:app`'s `BackupCodec` maps the theme), `StoreOps` (pure import, friend import, my share),
     `StoreEdits` (every other edit of the stored state, pure: styles, moves, rhythms, hiding, "Termine auswählen",

@@ -9,7 +9,7 @@ OUT=web/test-results/qrcheck
 rm -rf "$OUT" && mkdir -p "$OUT"
 ./gradlew -q :core:qrTool --args="texts $PWD/$OUT/texts.json"
 web/node_modules/.bin/esbuild web/tests/tools/qrcheck.ts --bundle --platform=node --format=esm --outfile="$OUT/qrcheck.mjs" --log-level=warning
-node "$OUT/qrcheck.mjs" "$OUT/texts.json" "$OUT/png" | tail -1
+node "$OUT/qrcheck.mjs" "$OUT/texts.json" "$OUT/png" | tail -2
 ./gradlew -q :core:qrTool --args="singles $(ls "$OUT"/png/*.png | tr '\n' ' ')" > "$OUT/singles.json"
 node -e '
 const fs = require("fs"); const [texts, singles] = process.argv.slice(1).map((f) => JSON.parse(fs.readFileSync(f, "utf8")))

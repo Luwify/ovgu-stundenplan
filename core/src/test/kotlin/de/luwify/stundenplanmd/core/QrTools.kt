@@ -68,27 +68,12 @@ private fun binarizers(img: BufferedImage): String = listOfNotNull(
     "global".takeIf { read(img, GlobalHistogramBinarizer(BufferedImageLuminanceSource(img))) != null },
 ).joinToString(",")
 
-/** The app's ShareQr.readsBack: 3 px per module, hybrid then global histogram binarizer, TRY_HARDER. */
-private fun readsBack(code: QRCode, text: String): Boolean {
-    val img = image(code, 3)
-    for (binarizer in listOf(HybridBinarizer(BufferedImageLuminanceSource(img)), GlobalHistogramBinarizer(BufferedImageLuminanceSource(img)))) {
-        val read = try { QRCodeReader().decode(BinaryBitmap(binarizer), mapOf(DecodeHintType.TRY_HARDER to true)).text } catch (_: ReaderException) { continue }
-        if (read == text) return true
-    }
-    return false
-}
+/** The app's ShareQr.readsBack: every QrImages image reads back (QrMask, the app's and the web's rule). */
+private fun readsBack(code: QRCode, text: String): Boolean =
+    de.luwify.stundenplanmd.core.share.jvm.QrMask.reads(code, text, stopAtFailure = true) == de.luwify.stundenplanmd.core.share.QrImages.COUNT
 
-/** The app's ShareQr.readable: a mask ZXing reads back. */
-private fun readable(text: String): QRCode {
-    val code = encode(text)
-    if (readsBack(code, text)) return code
-    for (mask in 0..7) {
-        if (mask == code.maskPattern) continue
-        val other = encode(text, mask)
-        if (readsBack(other, text)) return other
-    }
-    return code
-}
+/** The app's ShareQr.readable (QrMask). */
+private fun readable(text: String): QRCode = de.luwify.stundenplanmd.core.share.jvm.QrMask.readable(text)!!
 
 /** The matrix as rows of '1'/'0' joined by '/', to compare with the web encoder module by module. */
 private fun rows(code: QRCode): String = (0 until code.matrix.height).joinToString("/") { y ->
@@ -130,22 +115,29 @@ private fun encodeOrNull(text: String): QRCode? = try { encode(text) } catch (_:
  */
 fun qrTexts(out: File, search: Int) {
     val ics = Fixture.text
-    val items = variants(ics).map { (id, plan) -> Triple(id, ShareCodec.qrText(plan), plan) }.toMutableList()
+    val items = variants(ics).map { (id, plan) -> Triple(id, ShareCodec.qrText(plan), plan.name) }.toMutableList()
     val base = CompatProbe.friendShare(ics)
+    // More friend shares of other sizes and names, so both platforms decide on many matrices.
+    for (i in 0 until 20) base.copy(name = "Kim $i").let { items += Triple("kim-$i", ShareCodec.qrText(it), it.name) }
+    // The code a phone showed with a mask nothing read at 6 px (QrMaskTest).
+    val device = object {}.javaClass.getResource("/qr/device-mask4-unreadable-at-6px.txt")!!.readText()
+    items += Triple("device-mask4", device, "device")
     var found = 0
     var i = 0
     while (found < 5 && i < search) {
         val plan = base.copy(name = "Tom $i")
         val text = ShareCodec.qrText(plan)
-        if (!readsBack(encode(text), text)) { items += Triple("default-fails-$i", text, plan); found++ }
+        if (!readsBack(encode(text), text)) { items += Triple("default-fails-$i", text, plan.name); found++ }
         i++
     }
     if (found == 0) println("qrTexts: no default-mask failure in $search names")
-    val json = items.joinToString(",\n", "[\n", "\n]") { (id, text, plan) ->
+    val json = items.joinToString(",\n", "[\n", "\n]") { (id, text, name) ->
         val code = encode(text)
         val pick = readable(text)
-        """{"id":"$id","name":${Json.encodeToString(String.serializer(), plan.name)},"text":"$text","version":${code.version.versionNumber},""" +
-            """"defaultMask":${code.maskPattern},"defaultReads":${readsBack(code, text)},"readableMask":${pick.maskPattern},"matrix":"${rows(code)}"}"""
+        val each = de.luwify.stundenplanmd.core.share.jvm.QrMask.readsEach(code, text)
+        """{"id":"$id","name":${Json.encodeToString(String.serializer(), name)},"text":"$text","version":${code.version.versionNumber},""" +
+            """"defaultMask":${code.maskPattern},"defaultReads":${each.all { it }},"defaultEach":$each,"readableMask":${pick.maskPattern},""" +
+            """"readableAll":${readsBack(pick, text)},"matrix":"${rows(code)}"}"""
     }
     out.writeText(json)
     println("qrTexts: $out (${items.size} texts, searched $i names)")
@@ -229,11 +221,11 @@ fun qrRead(files: List<File>, out: File? = null) {
         }
     }
     val share = single ?: decoder.result?.let { ShareCodec.QR_PREFIX + de.luwify.stundenplanmd.core.share.Base45.encode(it) }
+    // Device tests: the text as a scanner got it (also when it doesn't parse: its QR matrix may still matter).
+    if (share != null) out?.writeText(share)
     val parsed = share?.let { ShareCodec.parse(it) }
     val summary = when (parsed) {
         is ShareResult.Ok -> {
-            // Device tests: the text as a scanner got it, to open in another copy (`am start -a VIEW` of a file).
-            out?.writeText(share)
             val m = parsed.plan.mailbox
             """{"ok":true,"name":"${parsed.plan.name}","events":${parsed.plan.events.size},"personId":"${parsed.plan.personId}","length":${share.length},""" +
                 """"mailbox":${if (m == null) "null" else """{"id":"${m.idText}","seq":${m.seq}}"""}}"""
@@ -269,16 +261,37 @@ fun main(args: Array<String>) {
             """{"file":"${File(path).name}","text":${if (text == null) "null" else "\"$text\""}}"""
         })
         // read [--out <text file>] <png>...: decode like the app's scanner (one code or animated frames).
-        // probe <text file>: the app's mask choice for that text, and per mask what the check and the scanner read.
+        // maskstats <n>: for the web's plan variants and n friend shares: per image how many default masks fail,
+        // how many texts have a mask that reads from every image, and the time of the decision.
+        "maskstats" -> {
+            val ics = Fixture.text
+            val base = CompatProbe.friendShare(ics)
+            val texts = variants(ics).map { ShareCodec.qrText(it.second) } + (0 until args[1].toInt()).map { ShareCodec.qrText(base.copy(name = "Tom $it")) }
+            val failsAt = IntArray(de.luwify.stundenplanmd.core.share.QrImages.COUNT)
+            var allDefault = 0; var someMask = 0; var none = 0; var ms = 0L
+            for (text in texts) {
+                val code = de.luwify.stundenplanmd.core.share.jvm.QrMask.encode(text) ?: continue
+                val each = de.luwify.stundenplanmd.core.share.jvm.QrMask.readsEach(code, text)
+                each.forEachIndexed { i, ok -> if (!ok) failsAt[i]++ }
+                val t0 = System.nanoTime()
+                val pick = de.luwify.stundenplanmd.core.share.jvm.QrMask.readable(text, code)!!
+                ms += (System.nanoTime() - t0) / 1_000_000
+                when {
+                    each.all { it } -> allDefault++
+                    de.luwify.stundenplanmd.core.share.jvm.QrMask.reads(pick, text) == de.luwify.stundenplanmd.core.share.QrImages.COUNT -> someMask++
+                    else -> { none++; println("none: v${code.version.versionNumber} best ${de.luwify.stundenplanmd.core.share.jvm.QrMask.readsEach(pick, text)}") }
+                }
+            }
+            println("""{"texts":${texts.size},"defaultAll":$allDefault,"otherMask":$someMask,"none":$none,"defaultFailsPerImage":${failsAt.toList()},"msTotal":$ms}""")
+        }
+        // rows <text file> <mask>: the code's modules as rows of 0/1 joined by '/' (to compare with a screenshot).
+        "rows" -> println(rows(encode(File(args[1]).readText(), args[2].toInt())))
+        // probe <text file>: the app's mask choice for that text, and per mask which QrImages images read back.
         "probe" -> {
             val text = File(args[1]).readText()
-            val chosen = readable(text)
+            val chosen = de.luwify.stundenplanmd.core.share.jvm.QrMask.readable(text)!!
             println("""{"version":${chosen.version.versionNumber},"default":${encode(text).maskPattern},"chosen":${chosen.maskPattern}}""")
-            for (mask in 0..7) {
-                val c = encode(text, mask)
-                val hybrid = (listOf(3, 6)).joinToString(",") { cell -> "$cell:${read(image(c, cell)) == text}" }
-                println("""{"mask":$mask,"check":${readsBack(c, text)},"hybrid":"$hybrid","global":${read(image(c, 6), GlobalHistogramBinarizer(BufferedImageLuminanceSource(image(c, 6)))) == text}}""")
-            }
+            for (mask in 0..7) println("""{"mask":$mask,"images":${de.luwify.stundenplanmd.core.share.jvm.QrMask.readsEach(encode(text, mask), text)}}""")
         }
         "read" -> if (args.getOrNull(1) == "--out") qrRead(args.drop(3).map(::File), File(args[2])) else qrRead(args.drop(1).map(::File))
         "file" -> args.drop(1).forEach { path ->

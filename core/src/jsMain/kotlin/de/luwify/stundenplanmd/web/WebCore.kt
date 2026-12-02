@@ -977,6 +977,18 @@ fun qrText(payload: ByteArray): String = ShareCodec.QR_PREFIX + Base45.encode(pa
 @JsExport
 fun isFrame(text: String): Boolean = ShareFrames.isFrame(text)
 
+/** How many images the QR mask choice reads ([QrImages.COUNT]). */
+@JsExport
+fun qrImageCount(): Int = de.luwify.stundenplanmd.core.share.QrImages.COUNT
+
+/**
+ * Image [index] of a [size]-module code ([dark]: one byte per module, row by row, 1 = dark): grey pixels row by row,
+ * square, the same bytes as the app's ([QrImages]), so web/src/qr.ts picks the app's mask.
+ */
+@JsExport
+fun qrImage(size: Int, dark: ByteArray, index: Int): ByteArray =
+    de.luwify.stundenplanmd.core.share.QrImages.image(BooleanArray(dark.size) { dark[it].toInt() != 0 }, size, index).pixels
+
 /** Default subject palette (0xRRGGBB), for the UI. */
 @JsExport
 fun subjectPalette(): IntArray = SubjectPalette.palette.toIntArray()
