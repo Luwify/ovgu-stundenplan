@@ -10,11 +10,15 @@
 
 ## Persistence (user data must survive every update)
 - Files in `files/plans/`: `data.json` (`StoredData`: people (list order = drawer order, me first; `Person.favorite`),
-  plans, courseSettings, friendSettings, share, personalChanges, manualCourses, rhythms, addedEvents, hidden; field `version`, currently 8; step 2 -> 3 sorts friends
+  plans, courseSettings, friendSettings, share, personalChanges, manualCourses, rhythms, addedEvents, hidden, autoUpdates,
+  mailboxes, retiredMailboxes; field `version`, currently 9; step 2 -> 3 sorts friends
   by shown name, the order v2 displayed; step 3 -> 4 adds `personalChanges`; 4 -> 5 adds `manualCourses`; 5 -> 6 adds `rhythms` and `addedEvents` (.ics friends need no step: `ics-` ids); 6 -> 7 converts friends' plans from shares
   of apps before 1.2.2 (`LegacyShares`, see the share codec) and sets `Plan.legacyShare`; 7 -> 8 adds `hidden`
   (`CourseSetting.typeShortName`, `Plan.sharedHidden` have defaults);
-  versions 4 and 5 are on a real device, never change their meaning) and `me.ics` (raw import). Theme: DataStore `settings` (key `schema_version`).
+  8 -> 9 adds `autoUpdates` (both off), `mailboxes`, `retiredMailboxes` (`MyShare.mailbox` has a default);
+  versions 4 and 5 are on a real device, never change their meaning) and `me.ics` (raw import). The mailbox keys,
+  including my write token, are in `data.json` and so in backups (decided: a restore keeps updating; the settings page
+  warns that a backup holds them). Theme: DataStore `settings` (key `schema_version`).
   `data/PlanStore` does the I/O: atomic writes (tmp + fsync + rename, `AtomicFiles`), a leftover `data.json.bak` from
   the old AtomicFile scheme is restored, an unreadable or too-new `data.json` is renamed to `data.json.broken[.n]`
   (never overwritten; the app shows a snackbar), an older version is migrated step by step (`core/store/Migrations`:

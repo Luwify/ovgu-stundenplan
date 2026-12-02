@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<lint>
+    <!-- TrulyRandom warns about SecureRandom on Android 4.3 and older (the 2013 PRNG fix); the app's minSdk is 26. -->
+    <issue id="TrulyRandom">
+        <ignore path="src/main/kotlin/de/luwify/stundenplanmd/core/sync/jvm/MailboxCrypto.kt" />
+    </issue>
+</lint>

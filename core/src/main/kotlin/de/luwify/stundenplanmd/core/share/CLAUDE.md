@@ -29,6 +29,11 @@
   internal `ShareCodec.legacyQrText`. A file holding the QR text (`SPMD:`) is accepted too (checked before the binary
   magic `SPMD`, which it also starts with). Real plan: format 4 ~2,630 chars (v4 payload ~1.75 KB), file ~1.9 KB.
   Decoder rejects newer versions and caps sizes (256 KB inflated, event and string limits).
+- **Format 6 (a share with a mailbox, `SharedPlan.mailbox`):** the format-4 container with a mailbox section at the end
+  of the body (server byte, 32-byte id, 32-byte key), for QR and file (`file` = `SPMD` + the v6 payload). Written only
+  for my own shares while sending is on, the mailbox is claimed and the share is "mit automatischen Updates"
+  (`AutoUpdate.forShare`); never by `Forwarding`, never inside a mailbox blob. Older apps say "newer version". 5 stays
+  the frame tag: handed to `decode` it is `TooNew`, as always.
 - **Animated QR** (`share/ShareFrames`): random linear fountain code over GF(2) on the format-4 payload: frame
   `seq < K` = block seq, later ones the XOR of a pseudo-random half (seed: payload CRC + seq); decoder = incremental
   Gaussian elimination, done at rank K (~K + 2 random frames), CRC check, a foreign payload's frame starts over.

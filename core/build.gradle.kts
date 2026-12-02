@@ -4,7 +4,8 @@ import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 // Parser, model, occurrence expansion, layout math, share codec. No Android imports.
 // Kotlin Multiplatform: the JVM target (used by :app) compiles src/main/kotlin exactly as before; the JS target
 // (the web app in web/) compiles the same sources against small JS stand-ins for the few java.* classes they use
-// (src/jsMain/kotlin/java/...), so web and Android share one implementation of the formats. update/ stays JVM-only.
+// (src/jsMain/kotlin/java/...), so web and Android share one implementation of the formats. update/ and sync/jvm/
+// (javax.crypto) stay JVM-only.
 plugins {
     alias(libs.plugins.kotlin.multiplatform)
     alias(libs.plugins.kotlin.serialization)
@@ -46,6 +47,8 @@ kotlin {
         jsMain {
             kotlin.srcDir("src/main/kotlin")
             kotlin.exclude("de/luwify/stundenplanmd/core/update/**")
+            // The JVM's mailbox crypto (javax.crypto); the JS build has its own on WebCrypto (jsMain sync/).
+            kotlin.exclude("de/luwify/stundenplanmd/core/sync/jvm/**")
             dependencies { implementation(npm("pako", "2.1.0")) }
         }
         jsTest {

@@ -43,6 +43,21 @@
     manual courses, added/friend courses, .ics friends, friend order/name/favorite, share identity; `PlanRepository`
     and WebCore both call it), `HideTargets` (what "Ausblenden" hides), `ImportRouting` (.ics routing).
   - `update/` (JVM only): `UpdateManifest`, `UpdatePolicy` (see "In-app updater").
+  - `sync/`: automatic plan updates through the encrypted mailbox (server: `worker/`). `Mailbox.kt`: `MailboxRef`
+    (server byte, id = SHA-256(write token), key; never prints the key), `Base64Url` (canonical only),
+    `MailboxEnvelope` (blob = "SPMB" | 1 | seq u64 | nonce 12 | AES-256-GCM(ct ‖ tag); aad = header + mailbox id;
+    plaintext = u32 length + share payload (format 4, no mailbox) + zeros to 1 KiB; framing only, no crypto).
+    `AutoUpdate.kt`: stored types (`AutoUpdates` switches, `OwnMailbox` with the token, `FriendMailbox` with `lastSeq` /
+    `reapply`, `RetiredMailbox`), device-local `SyncState` (per mailbox id: lastCheck, etag, missing/gone, broken; upload
+    back-off), and the pure rules: enable/disable/reset, `upload` (my QR share, due when its fingerprint without the
+    export day changed or after 30 days; seq = max(now, last + 1)), `uploaded`, `forShare` (mailbox only once claimed),
+    `due` (receive on, own server only, every 30 min, `force`), `notModified`/`missing` (gone after two 404s an hour
+    apart)/`failed`, `received` (only seq > lastSeq, or = with `reapply`; must decode to that friend's plan without a
+    mailbox; applied through `StoreOps.importFriend`), `status`.
+    `sync/jvm/MailboxCrypto` (JVM only, excluded from JS): javax.crypto AES/GCM/NoPadding (128-bit tag), SHA-256,
+    SecureRandom; `sealBlob`/`openBlob`. jsMain `sync/WebMailboxCrypto`: the same on WebCrypto (Promises).
+    `MailboxCryptoTest` (jsNodeTest) reproduces the JVM's blob from `CompatGolden.crypto` (written by the JVM
+    `CompatGolden` main), opens it, refuses tampered ones; both sides check GCM spec test cases 13, 14, 16.
 - Share codec details: `core/src/main/kotlin/de/luwify/stundenplanmd/core/share/CLAUDE.md`; updater: `app/src/main/java/de/luwify/stundenplanmd/data/update/CLAUDE.md`.
 
 ## LSF export findings (PRODID "QIS-LSF HIS eG")

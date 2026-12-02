@@ -139,6 +139,7 @@ object StoreEdits {
             friendSettings = current.friendSettings - id,
             rhythms = current.rhythms - id,
             hidden = current.hidden - id,
+            mailboxes = current.mailboxes - id,
         )
     }
 

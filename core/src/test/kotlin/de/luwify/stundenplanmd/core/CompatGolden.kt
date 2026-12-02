@@ -1,6 +1,7 @@
 package de.luwify.stundenplanmd.core
 
 import de.luwify.stundenplanmd.core.compat.CompatProbe
+import de.luwify.stundenplanmd.core.sync.jvm.MailboxCrypto
 import java.io.File
 
 /**
@@ -10,6 +11,15 @@ import java.io.File
 fun main(args: Array<String>) {
     val ics = File(args[0]).readText()
     val lines = CompatProbe.describe(ics)
+    // The JVM's mailbox crypto (javax.crypto) on the probe's fixed inputs: the JS test reproduces it with WebCrypto.
+    val payload = CompatProbe.mailboxPayload(ics)
+    val id = MailboxCrypto.sha256(CompatProbe.MAILBOX_TOKEN)
+    val crypto = listOf(
+        "sha256:token" to CompatProbe.b64(id),
+        "sha256:empty" to CompatProbe.b64(MailboxCrypto.sha256(ByteArray(0))),
+        "payload" to CompatProbe.b64(payload),
+        "blob" to CompatProbe.b64(MailboxCrypto.sealBlob(id, CompatProbe.MAILBOX_KEY, CompatProbe.MAILBOX_SEQ, payload, CompatProbe.MAILBOX_NONCE)),
+    )
     val out = File(args[1]).apply { parentFile.mkdirs() }
     fun lit(s: String) = "\"" + CompatProbe.b64(s.encodeToByteArray()) + "\""
     out.writeText(
@@ -21,6 +31,10 @@ fun main(args: Array<String>) {
             appendLine("    val ics: String = CompatProbe.unb64(${lit(ics)}).decodeToString()")
             appendLine("    val values: List<Pair<String, String>> = listOf(")
             for ((k, v) in lines) appendLine("        \"$k\" to CompatProbe.unb64(${lit(v)}).decodeToString(),")
+            appendLine("    )")
+            appendLine("    /** base64 values of the JVM's mailbox crypto (see CompatGolden.kt in jvmTest). */")
+            appendLine("    val crypto: List<Pair<String, String>> = listOf(")
+            for ((k, v) in crypto) appendLine("        \"$k\" to \"$v\",")
             appendLine("    )")
             appendLine("}")
         },

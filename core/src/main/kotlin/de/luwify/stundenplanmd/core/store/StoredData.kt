@@ -14,6 +14,10 @@ import de.luwify.stundenplanmd.core.schedule.Expansion
 import de.luwify.stundenplanmd.core.schedule.Hiding
 import de.luwify.stundenplanmd.core.schedule.ManualCourses
 import de.luwify.stundenplanmd.core.schedule.Schedule
+import de.luwify.stundenplanmd.core.sync.AutoUpdates
+import de.luwify.stundenplanmd.core.sync.FriendMailbox
+import de.luwify.stundenplanmd.core.sync.OwnMailbox
+import de.luwify.stundenplanmd.core.sync.RetiredMailbox
 import kotlinx.serialization.Serializable
 
 // The stored plan data (Android: files/plans/data.json, web: IndexedDB) and its migrations live in :core, so the
@@ -31,10 +35,11 @@ object SubjectPalette {
 
 /**
  * How I appear in shares: [id] is made at the first share, [name] asked then. [withChanges]: my own cancellations,
- * room/time changes and s.t. go into shares ("Eigene Änderungen teilen"; notes never do).
+ * room/time changes and s.t. go into shares ("Eigene Änderungen teilen"; notes never do). [mailbox]: my mailbox for
+ * automatic updates (with its write token), while sending is on.
  */
 @Serializable
-data class MyShare(val id: String? = null, val name: String? = null, val withChanges: Boolean = true)
+data class MyShare(val id: String? = null, val name: String? = null, val withChanges: Boolean = true, val mailbox: OwnMailbox? = null)
 
 /**
  * Everything the app stores: me and friends (people + plans; the order of [people] is the drawer order), my course settings (keyed by course key) and, per
@@ -61,6 +66,12 @@ data class StoredData(
     val addedEvents: List<Event> = emptyList(),
     /** What I hid, per person ([ME] or a friend's id): subjects, courses, groups, dates. Kept across re-imports. */
     val hidden: Map<String, List<Hidden>> = emptyMap(),
+    /** The switches of the automatic updates (both off by default). */
+    val autoUpdates: AutoUpdates = AutoUpdates(),
+    /** Friends' mailboxes (from their shares), by friend id. */
+    val mailboxes: Map<String, FriendMailbox> = emptyMap(),
+    /** My mailboxes that were turned off or replaced, still to delete on the server. */
+    val retiredMailboxes: List<RetiredMailbox> = emptyList(),
 ) {
     /** My LSF events: the imported plan plus the added courses it does not have. */
     val myLsfEvents: List<Event> get() = myPlan?.events.orEmpty().let { it + AddedCourses.visible(it, addedEvents) }

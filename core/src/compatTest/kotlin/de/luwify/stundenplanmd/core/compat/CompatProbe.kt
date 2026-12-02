@@ -21,6 +21,10 @@ import de.luwify.stundenplanmd.core.store.StoredData
 import de.luwify.stundenplanmd.core.store.SubjectPalette
 import de.luwify.stundenplanmd.core.store.ThemeBackup
 import de.luwify.stundenplanmd.core.store.UpdatesBackup
+import de.luwify.stundenplanmd.core.sync.AutoUpdate
+import de.luwify.stundenplanmd.core.sync.MailboxEnvelope
+import de.luwify.stundenplanmd.core.sync.MailboxRef
+import de.luwify.stundenplanmd.core.sync.SyncState
 import kotlinx.serialization.json.Json
 import java.time.Instant
 import java.time.LocalDate
@@ -40,6 +44,17 @@ object CompatProbe {
     const val FRIEND_ID = "00000000000000aa"
 
     val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
+
+    /** Fixed mailbox inputs (the JVM's crypto goldens use them too; the id is SHA-256 of the token there). */
+    val MAILBOX_TOKEN = ByteArray(32) { it.toByte() }
+    val MAILBOX_ID = ByteArray(32) { (0x40 + it).toByte() }
+    val MAILBOX_KEY = ByteArray(32) { (0x80 + it).toByte() }
+    val MAILBOX_NONCE = ByteArray(12) { (0xa0 + it).toByte() }
+    const val MAILBOX_SEQ = 1793700000123L
+
+    /** My plan as uploaded to the mailbox (the payload of the crypto goldens). */
+    fun mailboxPayload(ics: String): ByteArray =
+        ShareCodec.qrPayload(StoreOps.mySharedPlan(rich(ics), MyShare(MY_ID, "Alex"), LocalDate.of(2026, 11, 3), NOW)!!)
 
     fun b64(b: ByteArray) = Base64.encode(b)
     fun unb64(s: String) = Base64.decode(s)
@@ -160,6 +175,46 @@ object CompatProbe {
         val editsBackup = BackupFormat.encode(e, ics, ThemeBackup("system", "system", 0x7839D0, false, ""), "system", UpdatesBackup(), DisplayBackup(), NOW)
         out += "edits:backup" to editsBackup
         out += "edits:backupRestored" to ((BackupFormat.decode(editsBackup) as BackupFileResult.Ok).backup.data == e).toString()
+        out += mailbox(ics, d, mine)
+        return out
+    }
+
+    /** Automatic updates: shares with a mailbox (format 6), the envelope's framing, sending and receiving. */
+    private fun mailbox(ics: String, d: StoredData, mine: SharedPlan): List<Pair<String, String>> {
+        val out = mutableListOf<Pair<String, String>>()
+        val ref = MailboxRef(MailboxRef.SERVER, MAILBOX_ID, MAILBOX_KEY)
+        val mine6 = mine.copy(mailbox = ref)
+        val qr6 = ShareCodec.qrPayload(mine6)
+        out += "qr6:me" to b64(qr6)
+        out += "file6:me" to b64(ShareCodec.file(mine6))
+        out += "decoded6:me" to ((ShareCodec.decode(qr6) as ShareResult.Ok).plan == mine6).toString()
+        val payload = mailboxPayload(ics)
+        out += "envelope" to listOf(
+            b64(MailboxEnvelope.pad(payload)), b64(MailboxEnvelope.aad(MAILBOX_ID, MAILBOX_SEQ)),
+            MailboxEnvelope.unpad(MailboxEnvelope.pad(payload))?.contentEquals(payload).toString(),
+            MailboxEnvelope.parse(MailboxEnvelope.assemble(MAILBOX_SEQ, MAILBOX_NONCE, ByteArray(MailboxEnvelope.PAD * 3 + 16) { it.toByte() }))?.seq.toString(),
+        ).joinToString("\n")
+        // Sending: on, the first upload, then nothing to do until something changes.
+        val now = NOW_MS.toLong()
+        var a = AutoUpdate.setReceive(AutoUpdate.enableSending(d, MAILBOX_TOKEN, MAILBOX_ID, MAILBOX_KEY), true)
+        val up = AutoUpdate.upload(a, SyncState(), LocalDate.of(2026, 11, 3), now)!!
+        out += "upload" to "${up.idText} ${up.seq} ${up.crc} ${up.size} ${b64(up.payload)}"
+        a = AutoUpdate.uploaded(a, up, now)
+        out += "upload:again" to (AutoUpdate.upload(a, SyncState(), LocalDate.of(2026, 11, 4), now + 60_000) == null).toString()
+        out += "share6:me" to b64(ShareCodec.file(AutoUpdate.forShare(a, StoreOps.mySharedPlan(a, a.share, LocalDate.of(2026, 11, 3), NOW)!!)))
+        // Receiving: the friend's share with their mailbox, then a blob's payload from it.
+        val friend = friendShare(ics).copy(mailbox = MailboxRef(MailboxRef.SERVER, MAILBOX_KEY, MAILBOX_ID))
+        a = (StoreOps.importFriend(a, (ShareCodec.parse(ShareCodec.file(friend)) as ShareResult.Ok).plan, NOW) as StoreOps.FriendResult.Imported).data
+        val due = AutoUpdate.due(a, SyncState(), now)
+        out += "due" to due.joinToString { "${it.personId} ${it.id} ${it.etag}" }
+        val update = ShareCodec.qrPayload(friendShare(ics).copy(name = "Tom B.", events = friendShare(ics).events.drop(2)))
+        val r = AutoUpdate.received(a, SyncState(), FRIEND_ID, due.single().id, MAILBOX_SEQ, update, "e1", now)
+        out += "received" to r.outcome.name + "\n" + json.encodeToString(SyncState.serializer(), r.state)
+        out += "receivedState" to json.encodeToString(StoredData.serializer(), r.data)
+        val again = AutoUpdate.received(r.data, r.state, FRIEND_ID, due.single().id, MAILBOX_SEQ, update, "e1", now)
+        out += "received:again" to again.outcome.name
+        val status = AutoUpdate.status(r.data, r.state, FRIEND_ID)
+        out += "status" to "${status.kind} ${status.updatedAt} ${status.lastCheck}"
         return out
     }
 }

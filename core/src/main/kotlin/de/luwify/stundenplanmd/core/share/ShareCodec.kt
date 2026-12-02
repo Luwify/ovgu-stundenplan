@@ -10,6 +10,7 @@ import de.luwify.stundenplanmd.core.model.Subjects
 import de.luwify.stundenplanmd.core.model.WeekRhythm
 import de.luwify.stundenplanmd.core.schedule.Expansion
 import de.luwify.stundenplanmd.core.schedule.OccurrenceRef
+import de.luwify.stundenplanmd.core.sync.MailboxRef
 import java.io.ByteArrayOutputStream
 import java.time.DayOfWeek
 import java.time.Duration
@@ -42,6 +43,11 @@ data class SharedPlan(
     val legacy: Boolean = false,
     /** Dates the sender hid (appointment UID + date of the slot): never shown on the receiving side. */
     val hidden: List<OccurrenceRef> = emptyList(),
+    /**
+     * The sender's mailbox for automatic updates (format 6), only in shares from the sender themselves while their
+     * updates are on and the share was made "mit automatischen Updates"; never forwarded, never in a mailbox blob.
+     */
+    val mailbox: MailboxRef? = null,
 )
 
 sealed interface ShareResult {
@@ -65,14 +71,22 @@ sealed interface ShareResult {
  * animated frames ([ShareFrames]). File: `SPMD` + payload in the lowest version 1 to 3 that holds the plan (complete,
  * so older apps still read files). Versions 1 to 3 in a QR (apps before 1.5) leave out the raw SUMMARY and notes of
  * series and cap notes of single events; such events are flagged [Event.notesShortened], which reading keeps.
+ * A share with a [SharedPlan.mailbox] is version 6, as QR and as file (the format-4 container plus the mailbox section):
+ * older apps ask for an update instead of importing a plan that would silently never update.
  */
 object ShareCodec {
     /**
      * 2: own changes and the s.t. flags of events appended after the events; manual courses (`manual-` UIDs) only in 2.
      * 3: hidden dates and the type parts of short names ([CourseSetting.typeShortName]) appended after those.
      * A plan is written in the lowest version that holds everything it has (none of them: 1, which every app reads).
+     * 4: the QR container (CRC32, preset dictionary) over the full layout-3 body. 5 is not a version: it is the first
+     * byte of an animated frame ([FRAME_TAG]). 6: the format-4 container with the mailbox section (server, id, key) at
+     * the end of the body, for QR and file, written only when the plan has a [SharedPlan.mailbox].
      */
-    const val VERSION = 4
+    const val VERSION = 6
+
+    /** The version of a share with a mailbox. */
+    const val MAILBOX_VERSION = 6
 
     /** First byte of an animated frame ([ShareFrames]); older apps read it as a version and ask for an update. */
     const val FRAME_TAG = 5
@@ -106,19 +120,22 @@ object ShareCodec {
 
     /**
      * Version 4 (the QR path since 1.5): everything the file holds, nothing shortened. Version byte, CRC32 of the body,
-     * raw deflate 9 of the body with the preset dictionary [ShareDictionary].
+     * raw deflate 9 of the body with the preset dictionary [ShareDictionary]. With a mailbox: version 6, the same
+     * container with the mailbox section at the end of the body.
      */
     fun qrPayload(plan: SharedPlan): ByteArray {
-        val body = Body.write(plan, complete = true, legacy = false, layout = 4)
+        val version = if (plan.mailbox != null) MAILBOX_VERSION else 4
+        val body = Body.write(plan, complete = true, legacy = false, layout = version)
         val crc = CRC32().apply { update(body) }.value
         val out = ByteArrayOutputStream()
-        out.write(4)
+        out.write(version)
         for (shift in 24 downTo 0 step 8) out.write((crc shr shift).toInt() and 0xff)
         out.write(deflate(body, ShareDictionary.bytes))
         return out.toByteArray()
     }
 
-    fun file(plan: SharedPlan): ByteArray = FILE_MAGIC + payload(plan, complete = true)
+    /** `SPMD` + the lowest version 1 to 3 (readable by older apps), or + version 6 when the plan has a mailbox. */
+    fun file(plan: SharedPlan): ByteArray = FILE_MAGIC + if (plan.mailbox != null) qrPayload(plan) else payload(plan, complete = true)
 
     /** A file's bytes: binary (`SPMD` + payload) or a saved QR text (`SPMD:`, which also starts with the magic). */
     fun parse(bytes: ByteArray): ShareResult {
@@ -168,7 +185,10 @@ object ShareCodec {
         }
     }
 
-    /** The lowest version 1 to 3 that holds everything in [plan] (older apps say a newer version is needed for a higher one). */
+    /**
+     * The lowest version 1 to 3 that holds everything in [plan] (older apps say a newer version is needed for a higher
+     * one). A mailbox is not part of these versions: [file] and [qrPayload] write 6 for it.
+     */
     fun version(plan: SharedPlan): Int = when {
         plan.hidden.isNotEmpty() || plan.settings.values.any { !it.typeShortName.isNullOrBlank() } -> 3
         plan.changes.any { it.forSharing() != null } || plan.events.any { it.isManual || it.st } -> 2
@@ -178,7 +198,8 @@ object ShareCodec {
     fun decode(payload: ByteArray): ShareResult {
         if (payload.isEmpty()) return ShareResult.Broken("empty")
         val version = payload[0].toInt() and 0xff
-        if (version > VERSION) return ShareResult.TooNew
+        // A frame of an animated QR handed to the normal import: "newer", as in every app before (never a broken plan).
+        if (version == FRAME_TAG || version > VERSION) return ShareResult.TooNew
         if (version < 1) return ShareResult.Broken("version $version")
         val body = if (version >= 4) {
             if (payload.size < 6) return ShareResult.Broken("truncated")
@@ -337,6 +358,11 @@ object ShareCodec {
                 out.varint(plan.hidden.size); out.bytes(hidden.toByteArray())
                 out.varint(typed.size); out.bytes(types.toByteArray())
             }
+            if (layout >= MAILBOX_VERSION) {
+                // Version 6: the mailbox (raw bytes: the id and key are random, deflate can't shrink them).
+                val m = requireNotNull(plan.mailbox) { "mailbox" }
+                out.byte(m.server); out.bytes(m.id); out.bytes(m.key)
+            }
             return out.toByteArray()
         }
 
@@ -471,6 +497,7 @@ object ShareCodec {
                 require(i in rawSettings.indices) { "type short name" }
                 i to s(r.varint())
             }.toMap()
+            val mailbox = if (version < MAILBOX_VERSION) null else MailboxRef(r.byte(), r.bytes(MailboxRef.ID_BYTES), r.bytes(MailboxRef.KEY_BYTES))
             require(r.atEnd()) { "trailing data" }
 
             val withSt = events0.mapIndexed { i, e -> if (st[i]) e.copy(st = true) else e }
@@ -482,7 +509,7 @@ object ShareCodec {
             }
             return SharedPlan(
                 personId, name, exportedOn, planDate, events, settings, complete = flags and FLAG_ALL_NOTES != 0, changes = changes,
-                legacy = converted.incomplete, hidden = hidden,
+                legacy = converted.incomplete, hidden = hidden, mailbox = mailbox,
             )
         }
 

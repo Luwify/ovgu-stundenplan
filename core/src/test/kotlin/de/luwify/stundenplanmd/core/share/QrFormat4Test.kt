@@ -83,7 +83,8 @@ class QrFormat4Test {
             assertTrue("byte $i", ShareCodec.decode(bad) is ShareResult.Broken)
         }
         assertTrue(ShareCodec.decode(payload.copyOf(4)) is ShareResult.Broken)
-        assertEquals(ShareResult.TooNew, ShareCodec.decode(byteArrayOf(6) + payload.copyOfRange(1, payload.size)))
+        // 5 is the frame tag, 6 the mailbox format (see AutoUpdateTest); 7 is newer than this app.
+        assertEquals(ShareResult.TooNew, ShareCodec.decode(byteArrayOf(7) + payload.copyOfRange(1, payload.size)))
     }
 
     /** Older apps read the first payload byte as the version and ask for an update when it is above 3. */

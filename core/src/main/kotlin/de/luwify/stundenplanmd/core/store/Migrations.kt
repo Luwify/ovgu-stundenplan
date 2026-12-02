@@ -21,7 +21,7 @@ class MigrationException(message: String) : Exception(message)
  * stored data must survive every update.
  */
 object Migrations {
-    const val CURRENT = 8
+    const val CURRENT = 9
 
     /** Version n -> n+1. */
     val STEPS: Map<Int, (JsonObject) -> JsonObject> = mapOf(
@@ -88,6 +88,17 @@ object Migrations {
         // Plan.sharedHidden have defaults. The existing short name stays as it is and becomes the prefix shared by all
         // types of the subject, so names look the same as before.
         7 to { o -> JsonObject(o + ("hidden" to (o["hidden"] ?: JsonObject(emptyMap())))) },
+        // 9: automatic updates. New: `autoUpdates` (both switches off), `mailboxes` (friends' mailboxes),
+        // `retiredMailboxes` (mine to delete on the server); MyShare.mailbox has a default (none).
+        8 to { o ->
+            JsonObject(
+                o + mapOf(
+                    "autoUpdates" to (o["autoUpdates"] ?: JsonObject(emptyMap())),
+                    "mailboxes" to (o["mailboxes"] ?: JsonObject(emptyMap())),
+                    "retiredMailboxes" to (o["retiredMailboxes"] ?: JsonArray(emptyList())),
+                ),
+            )
+        },
     )
 
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }

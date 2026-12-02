@@ -326,6 +326,46 @@ class PersistenceTest {
         assertEquals(setOf(StoredData.ME), repo.data.value!!.hidden.keys)
     }
 
+    /**
+     * Version 9 adds the automatic updates: both switches off, no mailboxes. My mailbox (with its write token) and the
+     * friends' mailboxes are part of the stored data and so of the backup (restoring on a new phone keeps updating);
+     * a removed friend takes their mailbox along.
+     */
+    @Test
+    fun version8GetsAutomaticUpdatesOffAndKeysTravelInTheBackup() = runBlocking {
+        val d = dir()
+        PlanStore(d).write(withFriend)
+        val o = kotlinx.serialization.json.Json.parseToJsonElement(File(d, "data.json").readText()) as JsonObject
+        val v8 = JsonObject(o - "autoUpdates" - "mailboxes" - "retiredMailboxes" + ("version" to JsonPrimitive(8))).toString()
+        File(d, "data.json").writeText(v8)
+        val read = PlanStore(d).read() as StoreRead.Ok
+        assertEquals(8, read.migratedFrom)
+        assertUserDataSurvived(read.data)
+        assertEquals(de.luwify.stundenplanmd.core.sync.AutoUpdates(send = false, receive = false), read.data.autoUpdates)
+        assertTrue(read.data.mailboxes.isEmpty())
+        assertEquals(null, read.data.share.mailbox)
+        assertEquals(v8, File(d, "data.json.v8").readText())
+
+        // Sending on (a mailbox with its token), a friend's mailbox, receiving on.
+        val m = de.luwify.stundenplanmd.core.sync.jvm.MailboxCrypto.newMailbox()
+        val f = de.luwify.stundenplanmd.core.sync.jvm.MailboxCrypto.newMailbox()
+        var on = de.luwify.stundenplanmd.core.sync.AutoUpdate.enableSending(read.data, m.token, m.id, m.key)
+        on = de.luwify.stundenplanmd.core.sync.AutoUpdate.setReceive(on, true)
+        on = on.copy(mailboxes = mapOf(friendId to de.luwify.stundenplanmd.core.sync.FriendMailbox(
+            id = de.luwify.stundenplanmd.core.sync.Base64Url.encode(f.id), key = de.luwify.stundenplanmd.core.sync.Base64Url.encode(f.key), lastSeq = 1793700000123,
+        )))
+        PlanStore(d).write(on)
+        assertEquals(on, (PlanStore(d).read() as StoreRead.Ok).data)
+        val restored = (BackupCodec.decode(BackupCodec.encode(on, null, theme, "de", UpdatesBackup())) as BackupResult.Ok).backup.data
+        assertEquals(on, restored)
+        assertEquals(de.luwify.stundenplanmd.core.sync.Base64Url.encode(m.token), restored.share.mailbox!!.token)
+
+        val repo = PlanRepository(d)
+        repo.load()
+        repo.deleteFriend(friendId)
+        assertTrue(repo.data.value!!.mailboxes.isEmpty())
+    }
+
     /** A course only on Saturdays: in the overview, in the week (Saturday column), and removable with undo. */
     @Test
     fun weekendOnlyManualCourseIsReachableAndRemovable() = runBlocking {
