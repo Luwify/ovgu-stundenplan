@@ -179,7 +179,7 @@
     <string name="friend_add_file">Pick a file</string>
     <string name="friend_add_file_hint">A .stundenplan file, or an .ics file from LSF</string>
     <string name="share_name_title">Your name</string>
-    <string name="share_name_hint">Friends see this name with your timetable. Nothing is uploaded: you choose whom you share it with.</string>
+    <string name="share_name_hint">Friends see this name with your timetable. You choose whom you share it with; with automatic updates the plan is uploaded only encrypted.</string>
     <string name="share_name_label">Name</string>
     <string name="friend_name_label">Name on this device</string>
     <string name="share_as_title">Share under which name?</string>

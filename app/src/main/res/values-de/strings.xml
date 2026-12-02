@@ -173,7 +173,7 @@
     <string name="friend_add_file">Datei auswählen</string>
     <string name="friend_add_file_hint">Eine .stundenplan-Datei oder eine .ics-Datei aus dem LSF</string>
     <string name="share_name_title">Dein Name</string>
-    <string name="share_name_hint">Freunde sehen diesen Namen bei deinem Stundenplan. Es wird nichts hochgeladen: Du entscheidest, mit wem du teilst.</string>
+    <string name="share_name_hint">Freunde sehen diesen Namen bei deinem Stundenplan. Du entscheidest, mit wem du teilst; mit automatischen Updates wird der Plan nur verschlüsselt hochgeladen.</string>
     <string name="share_name_label">Name</string>
     <string name="friend_name_label">Name auf diesem Gerät</string>
     <string name="share_as_title">Unter welchem Namen teilen?</string>
