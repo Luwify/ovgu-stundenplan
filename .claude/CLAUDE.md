@@ -69,3 +69,4 @@ git-ignored `CLAUDE.local.md` at the repo root, which Claude Code loads after th
   and course titles, UIDs remapped consistently; keep structure and every quirk listed in `core/CLAUDE.md`.
 - Small commits. After each: `./gradlew testDebugUnitTest assembleDebug lint`.
 - Write own lenient iCal parser for the LSF subset; no iCal library.
+- Never run wrangler or any other command that uses my Cloudflare login, and never read ~/.config/.wrangler. Deploys to Cloudflare are done by me.
