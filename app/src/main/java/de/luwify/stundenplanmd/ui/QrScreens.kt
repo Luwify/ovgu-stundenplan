@@ -72,6 +72,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
@@ -142,7 +143,16 @@ internal fun OverlayHeader(title: String, onClose: () -> Unit) {
  * ([ShareFrames], version 12 at [ShareQr.FPS]); [chosen] is the user's last choice of the two, null = by size.
  */
 @Composable
-fun QrShowScreen(qr: MyQr, name: String, stand: String, chosen: QrMode?, onMode: (QrMode) -> Unit, onClose: () -> Unit) {
+fun QrShowScreen(
+    qr: MyQr,
+    name: String,
+    stand: String,
+    chosen: QrMode?,
+    onMode: (QrMode) -> Unit,
+    onClose: () -> Unit,
+    withUpdates: Boolean? = null,
+    onUpdates: (Boolean) -> Unit = {},
+) {
     BackHandler(onBack = onClose)
     FullBrightness()
     // The smallest single code decides the default; computed off the main thread (large codes take a moment).
@@ -188,6 +198,7 @@ fun QrShowScreen(qr: MyQr, name: String, stand: String, chosen: QrMode?, onMode:
                         code(side)
                         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             QrInfo(name, stand, mode, canSingle = single != null, onMode = onMode)
+                            withUpdates?.let { UpdatesSwitch(it, onUpdates) }
                         }
                     }
                 } else {
@@ -202,6 +213,7 @@ fun QrShowScreen(qr: MyQr, name: String, stand: String, chosen: QrMode?, onMode:
                         Text(stand, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         code(side)
                         QrInfo(null, null, mode, canSingle = single != null, onMode = onMode, centered = true)
+                        withUpdates?.let { Box(Modifier.widthIn(max = 420.dp)) { UpdatesSwitch(it, onUpdates) } }
                     }
                 }
             }
@@ -252,6 +264,28 @@ private fun QrInfo(name: String?, stand: String?, mode: QrMode?, canSingle: Bool
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
+}
+
+/**
+ * "Mit automatischen Updates" for one share (QR or file): on, the share carries my mailbox and the friend's copy keeps
+ * itself up to date; off, a static copy (a group chat, a friend with an older app).
+ */
+@Composable
+internal fun UpdatesSwitch(checked: Boolean, onChange: (Boolean) -> Unit) {
+    SwitchRow(stringResource(R.string.share_with_updates), stringResource(R.string.share_with_updates_hint), checked, onChange)
+}
+
+/** Before a file share while sending is on: with or without my mailbox. */
+@Composable
+fun ShareFileDialog(onShare: (withUpdates: Boolean) -> Unit, onDismiss: () -> Unit) {
+    var withUpdates by rememberSaveable { mutableStateOf(true) }
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.share_file_title)) },
+        text = { UpdatesSwitch(withUpdates) { withUpdates = it } },
+        confirmButton = { androidx.compose.material3.TextButton(onClick = { onShare(withUpdates) }) { Text(stringResource(R.string.share_file_send)) } },
+        dismissButton = { androidx.compose.material3.TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } },
+    )
 }
 
 /** Camera view that reads a shared plan's QR code. Asks for the camera permission only here. */

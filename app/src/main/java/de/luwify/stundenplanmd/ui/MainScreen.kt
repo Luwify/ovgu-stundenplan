@@ -87,7 +87,8 @@ private const val MAX_COMPOSED_PEOPLE = 8
 private enum class ShareAction { FILE, QR }
 
 /** A QR code on screen: my plan ([friendId] null) or a friend's passed on. */
-private data class QrShown(val code: MyQr, val friendId: String?, val name: String, val planDate: LocalDate?)
+/** [withUpdates]: my plan's QR while sending is on (the switch "mit automatischen Updates"); null = not offered. */
+private data class QrShown(val code: MyQr, val friendId: String?, val name: String, val planDate: LocalDate?, val withUpdates: Boolean? = null)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -120,6 +121,7 @@ fun MainScreen(vm: MainViewModel, onImport: () -> Unit, onExportBackup: () -> Un
     var addChoice by rememberSaveable { mutableStateOf(false) }
     var scanning by rememberSaveable { mutableStateOf(false) }
     var qr by remember { mutableStateOf<QrShown?>(null) }
+    var askFileUpdates by rememberSaveable { mutableStateOf(false) }
     var friendShareMenu by remember { mutableStateOf(false) }
     var nameChoice by rememberSaveable { mutableStateOf<Pair<String, ShareAction>?>(null) }
     var askName by rememberSaveable { mutableStateOf<ShareAction?>(null) }
@@ -203,10 +205,15 @@ fun MainScreen(vm: MainViewModel, onImport: () -> Unit, onExportBackup: () -> Un
             when {
                 myPlan?.isEmpty != false -> snackbar.notify(res.getString(R.string.no_plan_to_share))
                 myShare.name == null -> askName = action
+                action == ShareAction.FILE && vm.canShareUpdates() -> askFileUpdates = true
                 action == ShareAction.FILE -> vm.writeShareFile()?.let { openShareSheet(context, it) }
                     ?: snackbar.notify(res.getString(R.string.share_failed))
-                else -> qr = vm.myQr()?.let { QrShown(it, null, myShare.name.orEmpty(), myPlan?.planDate) }
-                    ?: run { snackbar.notify(res.getString(R.string.share_failed)); null }
+                else -> {
+                    // While sending is on, a QR carries my mailbox unless switched off on the QR screen.
+                    val updates = vm.canShareUpdates()
+                    qr = vm.myQr(updates)?.let { QrShown(it, null, myShare.name.orEmpty(), myPlan?.planDate, updates.takeIf { it }) }
+                        ?: run { snackbar.notify(res.getString(R.string.share_failed)); null }
+                }
             }
         }
     }
@@ -561,6 +568,19 @@ fun MainScreen(vm: MainViewModel, onImport: () -> Unit, onExportBackup: () -> Un
                 chosen = qrMode,
                 onMode = vm::setQrMode,
                 onClose = { qr = null },
+                withUpdates = shown.withUpdates,
+                onUpdates = { on -> scope.launch { vm.myQr(on)?.let { code -> if (qr != null) qr = shown.copy(code = code, withUpdates = on) } } },
+            )
+        }
+        if (askFileUpdates) {
+            ShareFileDialog(
+                onShare = { withUpdates ->
+                    askFileUpdates = false
+                    scope.launch {
+                        vm.writeShareFile(withUpdates)?.let { openShareSheet(context, it) } ?: snackbar.notify(res.getString(R.string.share_failed))
+                    }
+                },
+                onDismiss = { askFileUpdates = false },
             )
         }
         // Above the pages that cover the plan (settings), so an undo from there is seen: over the bottom bar on the plan.
@@ -615,11 +635,16 @@ fun MainScreen(vm: MainViewModel, onImport: () -> Unit, onExportBackup: () -> Un
     }
     val friendPlan = plan?.takeIf { !it.isMe }
     if (friendDetails && friendPlan != null) {
+        val statuses by vm.updateStatus.collectAsStateWithLifecycle()
+        val checking by vm.checkingUpdates.collectAsStateWithLifecycle()
         FriendDialog(
             friendPlan,
             onRename = { vm.renameFriend(friendPlan.person.id, it); friendDetails = false },
             onDelete = { friendDetails = false; vm.deleteFriend(friendPlan.person.id) },
             onDismiss = { friendDetails = false },
+            status = statuses[friendPlan.person.id],
+            checking = checking,
+            onCheck = { vm.checkUpdatesNow(friendPlan.person.id) },
         )
     }
 
@@ -648,7 +673,7 @@ fun MainScreen(vm: MainViewModel, onImport: () -> Unit, onExportBackup: () -> Un
         }
     }
     val friend by vm.pendingFriend.collectAsStateWithLifecycle()
-    friend?.let { FriendConfirmDialog(it, onConfirm = vm::confirmFriend, onCancel = vm::cancelFriend) }
+    friend?.let { FriendConfirmDialog(it, onConfirm = { receive -> vm.confirmFriend(receive) }, onCancel = vm::cancelFriend) }
 
     val current = plan
     val key = editing

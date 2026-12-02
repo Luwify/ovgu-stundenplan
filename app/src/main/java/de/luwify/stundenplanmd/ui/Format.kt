@@ -2,6 +2,8 @@ package de.luwify.stundenplanmd.ui
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.ReadOnlyComposable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
 import de.luwify.stundenplanmd.R
@@ -81,3 +83,27 @@ fun changeLines(o: Occurrence): List<String> {
 
 /** The app's locale outside composition (snackbar texts). */
 fun appLocaleOf(res: android.content.res.Resources): Locale = res.configuration.locales[0]
+
+/**
+ * "vor 5 Minuten" for [atMs] (epoch ms), "gerade eben" under a minute (a time in the future, e.g. another clock, too).
+ * Refreshed every minute while shown.
+ */
+@androidx.compose.runtime.Composable
+fun agoText(atMs: Long): String {
+    var now by androidx.compose.runtime.remember { androidx.compose.runtime.mutableLongStateOf(System.currentTimeMillis()) }
+    androidx.compose.runtime.LaunchedEffect(atMs) {
+        while (true) {
+            now = System.currentTimeMillis()
+            kotlinx.coroutines.delay(60_000)
+        }
+    }
+    val minutes = ((now - atMs) / 60_000).coerceAtLeast(0)
+    val hours = minutes / 60
+    val days = hours / 24
+    return when {
+        minutes < 1 -> androidx.compose.ui.res.stringResource(de.luwify.stundenplanmd.R.string.ago_now)
+        minutes < 60 -> androidx.compose.ui.res.pluralStringResource(de.luwify.stundenplanmd.R.plurals.ago_minutes, minutes.toInt(), minutes.toInt())
+        hours < 24 -> androidx.compose.ui.res.pluralStringResource(de.luwify.stundenplanmd.R.plurals.ago_hours, hours.toInt(), hours.toInt())
+        else -> androidx.compose.ui.res.pluralStringResource(de.luwify.stundenplanmd.R.plurals.ago_days, days.toInt(), days.toInt())
+    }
+}

@@ -122,7 +122,7 @@
         <item quantity="other">%1$d courses</item>
     </plurals>
     <string name="settings_backup">Backup</string>
-    <string name="backup_hint">One file with your timetable (the original .ics, your own changes and courses), subjects and colors, what you hid, your friends\' timetables with your names, favorites and colors for them, plus theme, language and update settings. Nothing is uploaded; you choose where the file goes.</string>
+    <string name="backup_hint">One file with your timetable (the original .ics, your own changes and courses), subjects and colors, what you hid, your friends\' timetables with your names, favorites and colors for them, plus theme, language and update settings, and the keys of the automatic updates (keep the file private). Nothing is uploaded; you choose where the file goes.</string>
     <string name="backup_export">Export backup</string>
     <string name="backup_import">Import backup</string>
     <string name="backup_exported">Backup saved.</string>
@@ -450,4 +450,73 @@
     <string name="scan_progress">Animated code: %1$d %%</string>
     <string name="snackbar_expand">Show the whole text</string>
     <string name="snackbar_collapse">Show less</string>
+
+    <!-- Automatic updates (encrypted mailbox) -->
+    <string name="share_with_updates">With automatic updates</string>
+    <string name="share_with_updates_hint">The recipient\'s copy follows your changes. Off: a fixed copy (e.g. for a group, or an older app version).</string>
+    <string name="share_file_title">Share plan as a file</string>
+    <string name="share_file_send">Share</string>
+    <string name="friend_confirm_updating">This plan updates itself automatically.</string>
+    <string name="friend_confirm_receive">Receive automatic updates</string>
+    <string name="friend_confirm_receive_hint">This plan can update itself. Turns on “Fetch friends\' plans automatically” for all friends (you can turn it off in the settings).</string>
+    <string name="friend_updates_off">This plan can update itself: turn on fetching under Settings › Automatic updates.</string>
+    <string name="friend_updates_waiting">Automatic updates: not fetched yet</string>
+    <string name="friend_updates_ok">Updated automatically %1$s</string>
+    <string name="friend_updates_gone">Automatic updates are no longer available: ask for a new share.</string>
+    <string name="friend_updates_broken">The last update couldn\'t be read and wasn\'t applied.</string>
+    <string name="friend_updates_checked">Last checked %1$s</string>
+    <string name="friend_updates_check">Check now</string>
+    <string name="friend_updates_checking">Checking…</string>
+    <string name="ago_now">just now</string>
+    <string name="auto_title">Automatic updates</string>
+    <string name="auto_summary_off">Off</string>
+    <string name="auto_summary_both">Sending and receiving on</string>
+    <string name="auto_summary_send">Sending on</string>
+    <string name="auto_summary_receive">Receiving on</string>
+    <string name="auto_intro">Friends who have your plan get your changes automatically, and you get theirs, without sharing again. The plans go through a small update server, encrypted so that only you and the people you shared with can read them. Both are off until you turn them on.</string>
+    <string name="auto_send">Update my plan automatically</string>
+    <string name="auto_send_hint">Uploads your plan, encrypted, after each change. New shares (QR code, file) then carry the key for it.</string>
+    <string name="auto_send_needs_name">Set your name for sharing first.</string>
+    <string name="auto_send_failing">The last upload didn\'t go through; the app keeps trying.</string>
+    <string name="auto_send_pending">Waiting for the first upload (needs an internet connection). Until then, shares carry no updates.</string>
+    <string name="auto_send_uploaded">Last uploaded %1$s</string>
+    <string name="auto_send_share_hint">Your updates reach whoever has a share of yours made “with automatic updates”. Older shares don\'t update themselves: share once more.</string>
+    <string name="auto_receive">Fetch friends\' plans automatically</string>
+    <string name="auto_receive_hint">When the app opens, checks at most every 30 minutes for new versions and applies them like adding the plan again. Your names and colors for them stay.</string>
+    <string name="auto_receive_none">No friend shares with automatic updates yet.</string>
+    <string name="auto_privacy_title">Encryption and what the server sees</string>
+    <string name="auto_privacy_e2e">Your plan is encrypted on your device (AES-256-GCM, end to end) before it is uploaded. The key exists only in your shares, never on the server. The server can neither read nor forge plans; an older version it hands out is ignored.</string>
+    <string name="auto_privacy_server">What the server still sees: that your mailbox exists, roughly how large it is (in 1 KB steps), when you change it, and the IP addresses and times of uploads and checks. From these one could roughly tell who follows whose plan. The server keeps no logs; it runs on Cloudflare.</string>
+    <string name="auto_privacy_keys">Whoever has a share of yours (a screenshot of the QR code too) can read your future updates until you reset access. Friends\' plans you pass on never carry their key.</string>
+    <string name="auto_off_title">Turning off and deleting</string>
+    <string name="auto_off_send">Turning off “Update my plan automatically” deletes your mailbox on the server (when offline, the next time the app is online) and forgets its keys on this device. Friends keep the last version they got. The server deletes any mailbox 180 days after its last upload anyway.</string>
+    <string name="auto_off_receive">Turning off “Fetch friends\' plans automatically” stops all checks. With both off, the app never contacts the server.</string>
+    <string name="auto_off_friend">Removing a friend deletes their key too.</string>
+    <string name="auto_reset_title">Reset access</string>
+    <string name="auto_reset_hint">A new key and a new mailbox; the old one is deleted. Nobody gets your updates until you share again. Use it when someone should stop getting them, or when a backup file got into the wrong hands.</string>
+    <string name="auto_reset">Reset access</string>
+    <string name="auto_reset_confirm_title">Reset access?</string>
+    <string name="auto_reset_confirm">Your friends get your updates again only after you send them a new share.</string>
+    <string name="auto_off_confirm_title">Stop updating your plan?</string>
+    <string name="auto_off_confirm">Your mailbox will be deleted. Friends keep the last version but get no more updates; if you turn it on again later, share once more.</string>
+    <string name="auto_off_confirm_ok">Turn off</string>
+    <string name="auto_backup_title">Backup</string>
+    <string name="auto_backup_hint">The backup (Settings › Backup) holds the keys, including the one that lets you change your mailbox, so updates continue after a restore. Keep the backup file private; if it got into the wrong hands, reset access.</string>
+    <string name="auto_backup_two_devices">If you restore the same backup on two devices, both upload; the plan uploaded last wins.</string>
+    <plurals name="ago_minutes">
+        <item quantity="one">%d minute ago</item>
+        <item quantity="other">%d minutes ago</item>
+    </plurals>
+    <plurals name="ago_hours">
+        <item quantity="one">%d hour ago</item>
+        <item quantity="other">%d hours ago</item>
+    </plurals>
+    <plurals name="ago_days">
+        <item quantity="one">%d day ago</item>
+        <item quantity="other">%d days ago</item>
+    </plurals>
+    <plurals name="auto_receive_friends">
+        <item quantity="one">%d friend shares with automatic updates.</item>
+        <item quantity="other">%d friends share with automatic updates.</item>
+    </plurals>
 </resources>

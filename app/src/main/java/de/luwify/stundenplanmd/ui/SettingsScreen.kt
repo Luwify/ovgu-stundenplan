@@ -90,6 +90,8 @@ fun SettingsScreen(
     var undoOrphans by remember { mutableStateOf<List<de.luwify.stundenplanmd.core.model.PersonalChange>?>(null) }
     val hidden by vm.hidden.collectAsStateWithLifecycle()
     var showHidden by rememberSaveable { mutableStateOf(false) }
+    var showAuto by rememberSaveable { mutableStateOf(false) }
+    val auto by vm.autoUpdates.collectAsStateWithLifecycle()
 
     Box(Modifier.fillMaxSize()) {
         Surface(Modifier.fillMaxSize()) {
@@ -219,6 +221,30 @@ fun SettingsScreen(
                         SwitchRow(stringResource(R.string.share_changes), stringResource(R.string.share_changes_hint), myShare.withChanges, vm::setShareChanges)
                     }
 
+                    item(key = "auto") {
+                        Row(
+                            Modifier.fillMaxWidth().clickable { showAuto = true }.heightIn(min = 56.dp).padding(vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text(stringResource(R.string.auto_title), style = MaterialTheme.typography.bodyLarge)
+                                val a = auto
+                                Text(
+                                    stringResource(
+                                        when {
+                                            a == null || (!a.send && !a.receive) -> R.string.auto_summary_off
+                                            a.send && a.receive -> R.string.auto_summary_both
+                                            a.send -> R.string.auto_summary_send
+                                            else -> R.string.auto_summary_receive
+                                        },
+                                    ),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    }
+
                     item(key = "hidden-title") { SectionHeading(stringResource(R.string.hidden_title)) }
                     item(key = "hidden") {
                         val count = hidden.sumOf { it.second.size }
@@ -290,6 +316,16 @@ fun SettingsScreen(
             }
         }
         Overlay(showHidden) { HiddenScreen(hidden, onRestore = vm::unhide, onBack = { showHidden = false }) }
+        Overlay(auto.takeIf { showAuto }) { ui ->
+            AutoUpdatesScreen(
+                ui,
+                onSend = vm::setSendUpdates,
+                onReceive = vm::setReceiveUpdates,
+                onReset = vm::resetUpdateAccess,
+                onSetName = onEditShareName,
+                onBack = { showAuto = false },
+            )
+        }
         Overlay(showVersions) { VersionOverviewScreen(update, onOpen = { openVersion = it.versionCode }, onBack = { showVersions = false }) }
         Overlay(update.manifest?.releases?.firstOrNull { it.versionCode == openVersion }) { release ->
             VersionDetailScreen(release, updates, onShare = { shareApp = true }, onBack = { openVersion = null })

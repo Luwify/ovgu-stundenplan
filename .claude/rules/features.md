@@ -146,4 +146,10 @@ paths:
 - **Storage:** friends' plans as `Plan`s (`exportedOn`, `planDate`, `sharedSettings`), `Person.localName` (my
   rename), `friendSettings`, `share` (`MyShare`: id, name), `Event.notesShortened`. Friend's `Person.id` = their share
   id. Friends are in the backup via `StoredData`.
+- **Automatic updates** (optional, both switches off): my share goes, AES-256-GCM-encrypted, into my mailbox on the
+  Worker (`worker/`) after each change; friends who got a share "mit automatischen Updates" (format 6: mailbox id + key)
+  fetch it on foreground (every 30 min at most) and it is applied like a re-import (my name, colors, favorite, order,
+  rhythms, hiding for them stay). One mailbox per sender ("Zugang zurücksetzen" = new key, everyone re-scans); keys incl.
+  the write token in `StoredData` and so in the backup. Forwarded plans never carry a mailbox. Rules: `core/CLAUDE.md`
+  (`sync/`); Android I/O: `data/CLAUDE.md`; UI: `ui/CLAUDE.md`.
 - Share codec and animated QR: `core/src/main/kotlin/de/luwify/stundenplanmd/core/share/CLAUDE.md`; QR screens: `app/src/main/java/de/luwify/stundenplanmd/ui/CLAUDE.md`.

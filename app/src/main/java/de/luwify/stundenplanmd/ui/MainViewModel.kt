@@ -61,6 +61,8 @@ import de.luwify.stundenplanmd.core.share.Forwarding
 import de.luwify.stundenplanmd.core.share.ShareCodec
 import de.luwify.stundenplanmd.core.share.ShareResult
 import de.luwify.stundenplanmd.core.share.SharedPlan
+import de.luwify.stundenplanmd.core.sync.AutoUpdate
+import de.luwify.stundenplanmd.core.sync.MailboxRef
 import de.luwify.stundenplanmd.data.settings.CustomThemeSpec
 import de.luwify.stundenplanmd.data.settings.ThemeChoice
 import de.luwify.stundenplanmd.data.settings.ThemeMode
@@ -219,7 +221,33 @@ data class PendingIcs(
 )
 
 /** A friend's plan read from a file or QR code, waiting for the user's confirmation. */
-data class PendingFriend(val plan: SharedPlan, val existing: Person?, val existingPlan: Plan?)
+/**
+ * A share waiting for confirmation. [offerReceive]: it carries a mailbox while receiving is off (the dialog offers to turn
+ * it on); [updating]: it carries one and receiving is on (it will update itself).
+ */
+data class PendingFriend(
+    val plan: SharedPlan,
+    val existing: Person?,
+    val existingPlan: Plan?,
+    val offerReceive: Boolean = false,
+    val updating: Boolean = false,
+)
+
+/** The automatic updates as the settings page shows them. */
+data class AutoUpdatesUi(
+    val send: Boolean,
+    val receive: Boolean,
+    /** Sending needs my share name (as any share). */
+    val canSend: Boolean,
+    /** My mailbox got its first upload (shares carry it). */
+    val claimed: Boolean,
+    /** Last upload (ms), null = none yet. */
+    val uploadedAt: Long?,
+    /** Failed uploads since the last good one. */
+    val uploadFailures: Int,
+    /** Friends whose plans can update themselves. */
+    val friendsWithUpdates: Int,
+)
 
 /** Everything a backup import replaces, kept for undo. */
 data class Snapshot(
@@ -579,7 +607,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             is ShareResult.Ok -> if (result.plan.personId == data.share.id) {
                 _messages.send(UiMessage.ShareOwn)
             } else {
-                _pendingFriend.value = PendingFriend(result.plan, data.person(result.plan.personId), data.planOf(result.plan.personId))
+                val ours = result.plan.mailbox?.server == MailboxRef.SERVER
+                _pendingFriend.value = PendingFriend(
+                    result.plan, data.person(result.plan.personId), data.planOf(result.plan.personId),
+                    offerReceive = ours && !data.autoUpdates.receive,
+                    updating = ours && data.autoUpdates.receive,
+                )
             }
             ShareResult.TooNew -> _messages.send(UiMessage.ShareTooNew)
             ShareResult.NotAShare, is ShareResult.Broken -> _messages.send(UiMessage.ShareBroken)
@@ -590,10 +623,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         _pendingFriend.value = null
     }
 
-    fun confirmFriend() {
+    /** [receive]: the dialog's "Automatische Updates empfangen" was ticked. */
+    fun confirmFriend(receive: Boolean = false) {
         val pending = _pendingFriend.value ?: return
         _pendingFriend.value = null
         viewModelScope.launch {
+            if (receive) repo.edit { AutoUpdate.setReceive(it, true) }
             val msg = runCatching { repo.importFriend(pending.plan) }.fold(
                 onSuccess = { r ->
                     when (r) {
@@ -607,6 +642,48 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    val sync get() = container.sync
+
+    val autoUpdates: StateFlow<AutoUpdatesUi?> = combine(repo.data.filterNotNull(), container.sync.state) { data, state ->
+        val m = data.share.mailbox
+        AutoUpdatesUi(
+            send = data.autoUpdates.send,
+            receive = data.autoUpdates.receive,
+            canSend = AutoUpdate.canSend(data),
+            claimed = m?.claimed == true,
+            uploadedAt = m?.uploadedAt,
+            uploadFailures = state.uploadFailures,
+            friendsWithUpdates = data.people.count { !it.isMe && data.mailboxes[it.id]?.server == MailboxRef.SERVER },
+        )
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
+    /** A friend's update status (drawer, details dialog). */
+    val updateStatus: StateFlow<Map<String, AutoUpdate.Status>> = combine(repo.data.filterNotNull(), container.sync.state) { data, state ->
+        data.people.filter { !it.isMe }.associate { it.id to AutoUpdate.status(data, state, it.id) }
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyMap())
+
+    val checkingUpdates: StateFlow<Boolean> get() = container.sync.checking
+
+    /** Whether my shares can carry my mailbox now (the share screens show the switch). */
+    fun canShareUpdates(): Boolean = repo.data.value?.let(AutoUpdate::shareable) == true
+
+    fun setSendUpdates(on: Boolean) {
+        viewModelScope.launch { if (on) container.sync.enableSending() else container.sync.disableSending() }
+    }
+
+    fun setReceiveUpdates(on: Boolean) {
+        viewModelScope.launch {
+            repo.edit { AutoUpdate.setReceive(it, on) }
+            if (on) container.sync.fetchNow(force = true)
+        }
+    }
+
+    fun resetUpdateAccess() {
+        viewModelScope.launch { container.sync.resetAccess() }
+    }
+
+    fun checkUpdatesNow(personId: String? = null) = container.sync.checkNow(personId)
+
     /** My share identity (id made on first share); the name is asked before the first share. */
     val myShare: StateFlow<MyShare> = repo.data.filterNotNull().map { it.share }.stateIn(viewModelScope, SharingStarted.Eagerly, MyShare())
 
@@ -615,11 +692,16 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** My plan as shared: events, and short names and colors of every course as shown (automatic ones resolved). */
-    suspend fun mySharedPlan(): SharedPlan? {
+    suspend fun mySharedPlan(withUpdates: Boolean = false): SharedPlan? {
+        // A share with my mailbox: upload a pending change first, so the friend's first check doesn't fetch an older
+        // plan than the share holds (best effort; offline the share still works and the next upload follows).
+        if (withUpdates) kotlinx.coroutines.withTimeoutOrNull(3_000) { container.sync.sendNow() }
         val identity = repo.shareIdentity()
         val data = repo.data.value ?: return null
         return withContext(Dispatchers.Default) {
             de.luwify.stundenplanmd.core.store.StoreOps.mySharedPlan(data, identity, LocalDate.now(PlanZone), java.time.Instant.now())
+                // My mailbox only when the share asks for it ("mit automatischen Updates") and sending is on.
+                ?.let { if (withUpdates) AutoUpdate.forShare(data, it) else it }
         }
     }
 
@@ -632,7 +714,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** My plan as QR text, and whether the QR leaves out details the file has. */
-    suspend fun myQr(): MyQr? = mySharedPlan()?.let { qr(it) }
+    suspend fun myQr(withUpdates: Boolean = false): MyQr? = mySharedPlan(withUpdates)?.let { qr(it) }
 
     /** A friend's plan as QR text ([friendSharedPlan]). */
     suspend fun friendQr(id: String, name: String? = null): MyQr? = friendSharedPlan(id, name)?.let { qr(it) }
@@ -643,7 +725,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** Writes my plan as a share file into cache/share (for the share sheet); null on failure. */
-    suspend fun writeShareFile(): File? = mySharedPlan()?.let { writeShareFile(it) }
+    suspend fun writeShareFile(withUpdates: Boolean = false): File? = mySharedPlan(withUpdates)?.let { writeShareFile(it) }
 
     /** Writes a friend's plan as a share file ([friendSharedPlan]); null on failure. */
     suspend fun writeFriendShareFile(id: String, name: String? = null): File? = friendSharedPlan(id, name)?.let { writeShareFile(it) }

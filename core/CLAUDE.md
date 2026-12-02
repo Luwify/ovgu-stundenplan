@@ -54,6 +54,7 @@
     `due` (receive on, own server only, every 30 min, `force`), `notModified`/`missing` (gone after two 404s an hour
     apart)/`failed`, `received` (only seq > lastSeq, or = with `reapply`; must decode to that friend's plan without a
     mailbox; applied through `StoreOps.importFriend`), `status`.
+    `MailboxServer` (the build's server: bare https origin, http only to 127.0.0.1/localhost; `url(id, etag)`).
     `sync/jvm/MailboxCrypto` (JVM only, excluded from JS): javax.crypto AES/GCM/NoPadding (128-bit tag), SHA-256,
     SecureRandom; `sealBlob`/`openBlob`. jsMain `sync/WebMailboxCrypto`: the same on WebCrypto (Promises).
     `MailboxCryptoTest` (jsNodeTest) reproduces the JVM's blob from `CompatGolden.crypto` (written by the JVM

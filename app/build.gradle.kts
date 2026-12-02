@@ -23,6 +23,11 @@ val appVersionCode: Int = run {
 val updateManifestUrl: String = providers.gradleProperty("updateManifestUrl").orNull?.takeIf(String::isNotBlank)
     ?: "https://github.com/Luwify/ovgu-stundenplan/releases/latest/download/updates.json"
 
+// The mailbox server of the automatic plan updates (worker/), per build: `-PmailboxUrl=...` or a Gradle property.
+// Must be a bare https origin (MailboxServer); shares never carry an address, only the server byte.
+val mailboxUrl: String = providers.gradleProperty("mailboxUrl").orNull?.takeIf(String::isNotBlank)
+    ?: "https://stundenplan-mailbox.luwify.workers.dev"
+
 // Release signing: credentials only from Gradle properties (~/.gradle/gradle.properties), never from the repo.
 // Without them release builds fail (checkReleaseSigning below); they never fall back to the debug key.
 val signingProps = listOf("LUWIFY_STORE_FILE", "LUWIFY_STORE_PASSWORD", "LUWIFY_KEY_ALIAS", "LUWIFY_KEY_PASSWORD")
@@ -41,6 +46,7 @@ android {
         versionCode = appVersionCode
         versionName = appVersion
         buildConfigField("String", "UPDATE_MANIFEST_URL", "\"$updateManifestUrl\"")
+        buildConfigField("String", "MAILBOX_URL", "\"$mailboxUrl\"")
     }
 
     signingConfigs {

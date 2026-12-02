@@ -42,9 +42,12 @@ git-ignored `CLAUDE.local.md` at the repo root, which Claude Code loads after th
 - Details (files, migration history, backup format): `app/src/main/java/de/luwify/stundenplanmd/data/CLAUDE.md`.
 
 ## Privacy
-- No server; INTERNET only for the updater (manifest + APKs of the app's own GitHub releases, nothing else, no
-  identifiers, User-Agent `StundenplanMD/<version>`; check the merged release manifest); camera frames only in
-  memory; imported data is untrusted; cloud backup stays excluded.
+- INTERNET only for the updater (manifest + APKs of the app's own GitHub releases, nothing else, no
+  identifiers, User-Agent `StundenplanMD/<version>`; check the merged release manifest) and, only while one of its
+  switches is on (both off by default), the automatic updates: GET/PUT/DELETE of `/v1/m/<id>` on the build's mailbox
+  server (`mailboxUrl`, bare https origin, no redirects; `worker/`), bodies are AES-256-GCM blobs; keys and the write
+  token leave the device only in shares and backups, a share names no server address (only a server byte). Camera
+  frames only in memory; imported data is untrusted; cloud backup stays excluded.
 - Icons: Material Symbols Outlined 24px (Apache 2.0) as single vector drawables, each listed in NOTICE (add new
   ones there); ZXing and CameraX in NOTICE.
 

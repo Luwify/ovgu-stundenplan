@@ -7,6 +7,17 @@
   with people/plans/courseSettings/friendSettings/share, import with undo, friend import/rename/delete,
   `shareIdentity`), `data/PersonIds`, `data/IcsSource` (uri -> bytes, text UTF-8/1252),
   `data/settings/ThemeSettings` (DataStore, Mensa MD keys).
+- Automatic updates (`data/sync/`, rules in `:core` `sync/AutoUpdate`): `AutoSync` (process-wide in `AppContainer`,
+  started by `StundenplanApp`'s ProcessLifecycleOwner: ON_START = upload if due + check friends' mailboxes that are
+  due, ON_STOP = upload now; any change of the stored data schedules an upload check after 10 s; failed uploads back
+  off and retry, offline doesn't count; `enableSending`/`disableSending`/`resetAccess`, retired mailboxes deleted
+  under the same lock as uploads; received blobs are opened, then applied inside `PlanRepository.edit` against the
+  current data), `MailboxHttp` (`MailboxApi`: HttpURLConnection, no redirects, no caches, User-Agent like the updater,
+  blob read capped at 64 KiB), `SyncStore` (`files/sync.json` = `SyncState`, device-local: checks, ETags,
+  gone/broken, back-off; no keys; not in the backup; unreadable = start empty). Server per build: Gradle property
+  `mailboxUrl` -> `BuildConfig.MAILBOX_URL` -> `buildMailboxServer` (src/release: that only; src/debug: optional
+  `files/debug_mailbox_url`, e.g. `http://127.0.0.1:8787` with `adb reverse`). `AutoSyncTest`: two devices against an
+  in-memory server with the Worker's rules.
 
 ## Persistence (user data must survive every update)
 - Files in `files/plans/`: `data.json` (`StoredData`: people (list order = drawer order, me first; `Person.favorite`),

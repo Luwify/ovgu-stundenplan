@@ -4,6 +4,10 @@ import android.content.Context
 import de.luwify.stundenplanmd.data.PlanRepository
 import de.luwify.stundenplanmd.data.settings.ThemeSettings
 import de.luwify.stundenplanmd.data.settings.themeSettings
+import de.luwify.stundenplanmd.data.sync.AutoSync
+import de.luwify.stundenplanmd.data.sync.MailboxHttp
+import de.luwify.stundenplanmd.data.sync.SyncStore
+import de.luwify.stundenplanmd.data.sync.buildMailboxServer
 import de.luwify.stundenplanmd.data.update.CompanionLauncher
 import de.luwify.stundenplanmd.data.update.Updates
 import de.luwify.stundenplanmd.data.update.buildUpdateSource
@@ -22,4 +26,9 @@ class AppContainer(context: Context) {
     val companion: CompanionLauncher by lazy { CompanionLauncher(app) }
 
     val updates: Updates by lazy { Updates(app, updateSettings(app), buildUpdateSource(app)) }
+
+    /** Automatic plan updates through the encrypted mailbox (off unless switched on; then the only other server). */
+    val sync: AutoSync by lazy {
+        AutoSync(plans, SyncStore(File(app.filesDir, "sync.json")), MailboxHttp(buildMailboxServer(app), updates.installed.name))
+    }
 }

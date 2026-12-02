@@ -116,7 +116,7 @@
         <item quantity="other">%1$d Veranstaltungen</item>
     </plurals>
     <string name="settings_backup">Sicherung</string>
-    <string name="backup_hint">Eine Datei mit deinem Stundenplan (Original-.ics, eigene Änderungen und Kurse), Fächern und Farben, Ausgeblendetem, den Stundenplänen deiner Freunde samt deinen Namen, Favoriten und Farben für sie sowie Design, Sprache und Update-Einstellungen. Es wird nichts hochgeladen; du wählst, wohin die Datei geht.</string>
+    <string name="backup_hint">Eine Datei mit deinem Stundenplan (Original-.ics, eigene Änderungen und Kurse), Fächern und Farben, Ausgeblendetem, den Stundenplänen deiner Freunde samt deinen Namen, Favoriten und Farben für sie sowie Design, Sprache, Update-Einstellungen und die Schlüssel der automatischen Updates (behandle die Datei vertraulich). Es wird nichts hochgeladen; du wählst, wohin die Datei geht.</string>
     <string name="backup_export">Sicherung exportieren</string>
     <string name="backup_import">Sicherung importieren</string>
     <string name="backup_exported">Sicherung gespeichert.</string>
@@ -444,4 +444,73 @@
     <string name="scan_progress">Animierter Code: %1$d %%</string>
     <string name="snackbar_expand">Ganzen Text zeigen</string>
     <string name="snackbar_collapse">Weniger zeigen</string>
+
+    <!-- Automatic updates (encrypted mailbox) -->
+    <string name="share_with_updates">Mit automatischen Updates</string>
+    <string name="share_with_updates_hint">Die Kopie des Empfängers folgt deinen Änderungen. Aus: eine feste Kopie (z. B. für eine Gruppe oder eine ältere App-Version).</string>
+    <string name="share_file_title">Plan als Datei teilen</string>
+    <string name="share_file_send">Teilen</string>
+    <string name="friend_confirm_updating">Dieser Plan aktualisiert sich automatisch.</string>
+    <string name="friend_confirm_receive">Automatische Updates empfangen</string>
+    <string name="friend_confirm_receive_hint">Dieser Plan kann sich selbst aktualisieren. Schaltet „Pläne von Freunden automatisch abrufen“ für alle Freunde ein (in den Einstellungen abschaltbar).</string>
+    <string name="friend_updates_off">Dieser Plan kann sich selbst aktualisieren: Schalte dafür unter Einstellungen › Automatische Updates das Abrufen ein.</string>
+    <string name="friend_updates_waiting">Automatische Updates: noch nicht abgerufen</string>
+    <string name="friend_updates_ok">Automatisch aktualisiert %1$s</string>
+    <string name="friend_updates_gone">Automatische Updates nicht mehr verfügbar: Lass dir den Plan neu teilen.</string>
+    <string name="friend_updates_broken">Das letzte Update konnte nicht gelesen werden und wurde nicht übernommen.</string>
+    <string name="friend_updates_checked">Zuletzt geprüft %1$s</string>
+    <string name="friend_updates_check">Jetzt prüfen</string>
+    <string name="friend_updates_checking">Wird geprüft …</string>
+    <string name="ago_now">gerade eben</string>
+    <string name="auto_title">Automatische Updates</string>
+    <string name="auto_summary_off">Aus</string>
+    <string name="auto_summary_both">Senden und Empfangen an</string>
+    <string name="auto_summary_send">Senden an</string>
+    <string name="auto_summary_receive">Empfangen an</string>
+    <string name="auto_intro">Freunde, die deinen Plan haben, bekommen deine Änderungen automatisch, und du ihre, ohne dass ihr erneut teilen müsst. Die Pläne laufen über einen kleinen Update-Server, so verschlüsselt, dass nur du und die Leute, mit denen du geteilt hast, sie lesen können. Beides ist aus, bis du es einschaltest.</string>
+    <string name="auto_send">Meinen Plan automatisch aktualisieren</string>
+    <string name="auto_send_hint">Lädt deinen Plan nach jeder Änderung verschlüsselt hoch. Neue Freigaben (QR-Code, Datei) enthalten dann den Schlüssel dazu.</string>
+    <string name="auto_send_needs_name">Lege zuerst deinen Namen fürs Teilen fest.</string>
+    <string name="auto_send_failing">Der letzte Upload hat nicht geklappt; die App versucht es weiter.</string>
+    <string name="auto_send_pending">Wartet auf den ersten Upload (Internetverbindung nötig). Bis dahin enthalten Freigaben keine Updates.</string>
+    <string name="auto_send_uploaded">Zuletzt hochgeladen %1$s</string>
+    <string name="auto_send_share_hint">Deine Updates bekommt, wer eine Freigabe „mit automatischen Updates“ von dir hat. Ältere Freigaben aktualisieren sich nicht: Teile einmal neu.</string>
+    <string name="auto_receive">Pläne von Freunden automatisch abrufen</string>
+    <string name="auto_receive_hint">Prüft beim Öffnen der App höchstens alle 30 Minuten auf neue Versionen und übernimmt sie wie ein erneutes Hinzufügen. Deine Namen und Farben für sie bleiben.</string>
+    <string name="auto_receive_none">Noch kein Freund teilt mit automatischen Updates.</string>
+    <string name="auto_privacy_title">Verschlüsselung und was der Server sieht</string>
+    <string name="auto_privacy_e2e">Dein Plan wird auf deinem Gerät verschlüsselt (AES-256-GCM, Ende zu Ende), bevor er hochgeladen wird. Den Schlüssel gibt es nur in deinen Freigaben, nie auf dem Server. Der Server kann Pläne weder lesen noch fälschen; eine ältere Version, die er ausliefert, wird ignoriert.</string>
+    <string name="auto_privacy_server">Was der Server trotzdem sieht: dass es dein Postfach gibt, ungefähr wie groß es ist (in 1-KB-Schritten), wann du es änderst, und IP-Adressen und Zeiten von Uploads und Abrufen. Daraus ließe sich grob ablesen, wer wessen Plan abruft. Der Server führt keine Logs; er läuft bei Cloudflare.</string>
+    <string name="auto_privacy_keys">Wer eine Freigabe von dir hat (auch ein Screenshot des QR-Codes), kann deine künftigen Updates lesen, bis du den Zugang zurücksetzt. Pläne von Freunden, die du weitergibst, enthalten nie deren Schlüssel.</string>
+    <string name="auto_off_title">Abschalten und löschen</string>
+    <string name="auto_off_send">„Meinen Plan automatisch aktualisieren“ aus: Dein Postfach wird auf dem Server gelöscht (ohne Verbindung beim nächsten Mal online) und seine Schlüssel auf diesem Gerät vergessen. Freunde behalten den zuletzt geladenen Stand. 180 Tage nach dem letzten Upload löscht der Server ein Postfach ohnehin.</string>
+    <string name="auto_off_receive">„Pläne von Freunden automatisch abrufen“ aus: Die App fragt nicht mehr nach. Mit beiden Schaltern aus verbindet sie sich nie mit dem Server.</string>
+    <string name="auto_off_friend">Entfernst du einen Freund, wird auch sein Schlüssel gelöscht.</string>
+    <string name="auto_reset_title">Zugang zurücksetzen</string>
+    <string name="auto_reset_hint">Neuer Schlüssel und neues Postfach, das alte wird gelöscht. Niemand bekommt deine Updates, bis du neu teilst. Nutze das, wenn jemand sie nicht mehr bekommen soll oder eine Sicherungsdatei in falsche Hände geraten ist.</string>
+    <string name="auto_reset">Zugang zurücksetzen</string>
+    <string name="auto_reset_confirm_title">Zugang zurücksetzen?</string>
+    <string name="auto_reset_confirm">Deine Freunde bekommen deine Updates erst wieder, wenn du ihnen eine neue Freigabe schickst.</string>
+    <string name="auto_off_confirm_title">Automatische Updates für deinen Plan abschalten?</string>
+    <string name="auto_off_confirm">Dein Postfach wird gelöscht. Freunde behalten den letzten Stand, bekommen aber keine Updates mehr; schaltest du es später wieder ein, teile einmal neu.</string>
+    <string name="auto_off_confirm_ok">Abschalten</string>
+    <string name="auto_backup_title">Sicherung</string>
+    <string name="auto_backup_hint">Die Sicherung (Einstellungen › Sicherung) enthält die Schlüssel, auch den, mit dem du dein Postfach änderst, damit es nach einer Wiederherstellung nahtlos weitergeht. Behandle die Sicherungsdatei vertraulich; ist sie in falsche Hände geraten, setze den Zugang zurück.</string>
+    <string name="auto_backup_two_devices">Stellst du dieselbe Sicherung auf zwei Geräten wieder her, laden beide hoch; es gilt der zuletzt hochgeladene Plan.</string>
+    <plurals name="ago_minutes">
+        <item quantity="one">vor %d Minute</item>
+        <item quantity="other">vor %d Minuten</item>
+    </plurals>
+    <plurals name="ago_hours">
+        <item quantity="one">vor %d Stunde</item>
+        <item quantity="other">vor %d Stunden</item>
+    </plurals>
+    <plurals name="ago_days">
+        <item quantity="one">vor %d Tag</item>
+        <item quantity="other">vor %d Tagen</item>
+    </plurals>
+    <plurals name="auto_receive_friends">
+        <item quantity="one">%d Freund teilt mit automatischen Updates.</item>
+        <item quantity="other">%d Freunde teilen mit automatischen Updates.</item>
+    </plurals>
 </resources>

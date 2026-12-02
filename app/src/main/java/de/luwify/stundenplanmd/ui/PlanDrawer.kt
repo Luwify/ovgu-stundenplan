@@ -50,6 +50,7 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import de.luwify.stundenplanmd.R
+import de.luwify.stundenplanmd.core.sync.AutoUpdate.Kind as K
 import de.luwify.stundenplanmd.core.schedule.NowStatus
 import de.luwify.stundenplanmd.ui.theme.planColors
 import java.time.LocalDate
@@ -259,9 +260,20 @@ fun ShareNameDialog(initial: String?, onSave: (String) -> Unit, onDismiss: () ->
     )
 }
 
-/** A friend's details: rename (empty = the name they shared), Stand, when they shared it, remove. */
+/**
+ * A friend's details: rename (empty = the name they shared), Stand, when they shared it, automatic updates ([status]:
+ * "aktualisiert vor …", "Jetzt prüfen"), remove.
+ */
 @Composable
-fun FriendDialog(plan: PlanUi, onRename: (String?) -> Unit, onDelete: () -> Unit, onDismiss: () -> Unit) {
+fun FriendDialog(
+    plan: PlanUi,
+    onRename: (String?) -> Unit,
+    onDelete: () -> Unit,
+    onDismiss: () -> Unit,
+    status: de.luwify.stundenplanmd.core.sync.AutoUpdate.Status? = null,
+    checking: Boolean = false,
+    onCheck: () -> Unit = {},
+) {
     val person = plan.person
     var name by rememberSaveable { mutableStateOf(person.localName.orEmpty()) }
     val fmt = DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(appLocale())
@@ -285,7 +297,7 @@ fun FriendDialog(plan: PlanUi, onRename: (String?) -> Unit, onDelete: () -> Unit
                     Text(stringResource(R.string.friend_shared_name, person.name), style = MaterialTheme.typography.bodySmall)
                     Text(standText(plan.planDate), style = MaterialTheme.typography.bodyMedium)
                     Text(stringResource(R.string.friend_shared_on, plan.exportedOn?.format(fmt) ?: "–"), style = MaterialTheme.typography.bodyMedium)
-                    Text(stringResource(R.string.friend_update_hint), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    FriendUpdateStatus(status, checking, onCheck)
                 }
                 TextButton(onClick = onDelete, modifier = Modifier.padding(top = 4.dp)) {
                     Icon(painterResource(R.drawable.ic_delete), contentDescription = null, modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.error)
@@ -297,4 +309,30 @@ fun FriendDialog(plan: PlanUi, onRename: (String?) -> Unit, onDelete: () -> Unit
         confirmButton = { TextButton(onClick = { onRename(name.trim().ifEmpty { null }) }) { Text(stringResource(R.string.save)) } },
         dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } },
     )
+}
+
+/** The automatic updates of a friend's plan in their details; without a mailbox the hint how to update by hand. */
+@Composable
+private fun FriendUpdateStatus(status: de.luwify.stundenplanmd.core.sync.AutoUpdate.Status?, checking: Boolean, onCheck: () -> Unit) {
+    val small = MaterialTheme.typography.bodySmall
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    val kind = status?.kind ?: K.NONE
+    when (kind) {
+        K.NONE -> {
+            Text(stringResource(R.string.friend_update_hint), style = small, color = muted)
+            return
+        }
+        K.OFF -> {
+            Text(stringResource(R.string.friend_updates_off), style = small, color = muted)
+            return
+        }
+        K.WAITING -> Text(stringResource(R.string.friend_updates_waiting), style = MaterialTheme.typography.bodyMedium)
+        K.OK -> Text(stringResource(R.string.friend_updates_ok, agoText(status!!.updatedAt!!)), style = MaterialTheme.typography.bodyMedium)
+        K.GONE -> Text(stringResource(R.string.friend_updates_gone), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
+        K.BROKEN -> Text(stringResource(R.string.friend_updates_broken), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
+    }
+    status?.lastCheck?.let { Text(stringResource(R.string.friend_updates_checked, agoText(it)), style = small, color = muted) }
+    TextButton(onClick = onCheck, enabled = !checking) {
+        Text(stringResource(if (checking) R.string.friend_updates_checking else R.string.friend_updates_check))
+    }
 }

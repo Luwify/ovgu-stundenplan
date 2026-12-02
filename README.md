@@ -5,13 +5,24 @@
 > Expect bugs, use it at your own risk, and don't treat the code as a reference for how things should be done.
 
 Android timetable app for students at the OvGU Magdeburg, imported from the LSF iCalendar export ("iCal-Export" of
-the Stundenplan). Offline only: the plan is stored on the device and appears instantly.
+the Stundenplan). Works offline: the plan is stored on the device and appears instantly.
 
 - Import via file picker or "Open with"/share of an `.ics` file; re-importing keeps your course settings.
 - Week view (Mon–Fri, swipe between weeks, overlapping events side by side) and a Today list.
 - Room/time changes and extra appointments are detected and highlighted.
 - Subjects with editable short name and color; themes System, Soft, AMOLED and a custom theme.
+- Friends' plans by QR code or file; optional automatic updates of shared plans (see below).
 - Not affiliated with or endorsed by the Otto-von-Guericke-Universität Magdeburg or HIS eG.
+
+## Automatic updates (optional, off by default)
+
+Two switches under Settings → Automatische Updates: one uploads your own plan after each change, the other fetches
+the plans of friends who share with automatic updates. Plans are encrypted on the device (AES-256-GCM, end to end)
+and stored as opaque blobs in a small mailbox server (a Cloudflare Worker with KV, code in `worker/`). The key travels
+only inside the QR code or share file, never to the server. The server sees that a mailbox exists, its padded size,
+when it changes, and the IP addresses and times of requests; it keeps no logs. With both switches off, the app
+contacts no server except for its own update check. Turning sending off deletes the mailbox; "Zugang zurücksetzen"
+replaces the key, so earlier shares stop getting updates.
 
 ## Web version
 

@@ -76,6 +76,19 @@
   for frame times: `dumpsys gfxinfo <pkg>` / `atrace -a <pkg> view gfx`; it installs over the debug copy and keeps
   its test data. A fresh `adb install` is only verified (no AOT); compare runs with the same compile state.
 
+## Automatic updates
+- `AutoUpdatesScreen` (settings row below "Eigene Änderungen teilen", summary Aus/Senden/Empfangen): the two switches
+  (sending needs the share name: else the name dialog; turning it off asks first), status (waiting for the first
+  upload, failing, "zuletzt hochgeladen vor …"), what it does, encryption and what the server sees, off/delete,
+  "Zugang zurücksetzen" (confirm), backup holds the keys, same backup on two devices.
+- Per share "Mit automatischen Updates" (`UpdatesSwitch`, on by default) while `AutoUpdate.shareable`: on the QR
+  screen of my plan (re-encodes the code) and in `ShareFileDialog` before a file share; never for forwarded plans.
+  A share with updates first flushes a pending upload (at most 3 s).
+- `FriendConfirmDialog`: a share with a mailbox while receiving is off offers "Automatische Updates empfangen"
+  (unticked); with receiving on it says the plan updates itself. `FriendDialog`: status (`AutoUpdate.status`: off hint,
+  not fetched yet, "Automatisch aktualisiert vor …", gone, unreadable), "Zuletzt geprüft vor …", "Jetzt prüfen";
+  without a mailbox the old update-by-hand hint. `agoText` (Format.kt): "vor n Minuten/Stunden/Tagen", per minute.
+
 ## Language
 - `AppLanguage` (copied from Mensa MD): System / Deutsch / English dropdown at the top of the settings. Android 13+:
   the system's per-app language (`LocaleManager`, in sync with the system setting; the system recreates the
