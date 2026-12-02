@@ -1,0 +1,31 @@
+# Stundenplan MD mailbox (automatic plan updates, end-to-end encrypted). Deploy steps: README.md.
+name = "stundenplan-mailbox"
+main = "src/index.ts"
+compatibility_date = "2026-11-25"
+workers_dev = true
+preview_urls = false
+send_metrics = false
+
+# No logs, no traces: the Worker never logs, and Workers Logs stay off.
+[observability]
+enabled = false
+
+[vars]
+ALLOWED_ORIGINS = "https://luwify.github.io"
+
+[[kv_namespaces]]
+binding = "MAILBOXES"
+# From `npx wrangler kv namespace create MAILBOXES` (not a secret).
+id = "REPLACE_WITH_KV_NAMESPACE_ID"
+
+# Per-IP limits per Cloudflare location (periods may only be 10 or 60 s). If `wrangler deploy` refuses these on the
+# free plan, delete both blocks: the Worker then limits writes with a short-lived counter in KV instead.
+[[ratelimits]]
+name = "RL_READ"
+namespace_id = "47101"
+simple = { limit = 120, period = 60 }
+
+[[ratelimits]]
+name = "RL_WRITE"
+namespace_id = "47102"
+simple = { limit = 20, period = 60 }

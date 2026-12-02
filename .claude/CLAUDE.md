@@ -13,7 +13,8 @@ git-ignored `CLAUDE.local.md` at the repo root, which Claude Code loads after th
 - Modules: `:core` (Kotlin Multiplatform, JVM + JS: parser, model, expansion, layout math, share codec, stored data
   format + backup (`store/`), update policy (JVM only); no Android imports), `:app` (Android, UI, storage I/O, import
   intents), `web/` (PWA for iPad/iPhone friends: Preact + TypeScript + Vite on the JS build of `:core`, GitHub Pages;
-  see `web/CLAUDE.md`).
+  see `web/CLAUDE.md`), `worker/` (Cloudflare Worker + KV: the encrypted mailbox for automatic plan updates; see
+  `worker/CLAUDE.md`).
 - JDK 21 (Android Studio's JBR); a newer system JDK doesn't work with this Gradle/AGP.
 - `./gradlew testDebugUnitTest` also runs `:core:test` (= `jvmTest` + `jsNodeTest`, the JS tests check that the JS build
   gives the JVM build's bytes); `lint` also lints `:core`. Kotlin/JS downloads its own Node.js into `~/.gradle/nodejs`.
@@ -29,6 +30,7 @@ git-ignored `CLAUDE.local.md` at the repo root, which Claude Code loads after th
   language, QR screens).
 - `app/src/main/java/de/luwify/stundenplanmd/data/CLAUDE.md`: storage, migrations, backup.
 - `web/CLAUDE.md`: the web app (architecture, iPad layout, tests, deploy).
+- `worker/CLAUDE.md`: the mailbox Worker (API, rate limits, tests; deploy steps in `worker/README.md`).
 - `app/src/main/java/de/luwify/stundenplanmd/data/update/CLAUDE.md`: in-app updater, Mensa MD banner.
 - Skills: `release` (versioning, changelogs, signing, release scripts), `device-testing` (dev tools, fake-data
   device tests, perf build, baseline profile).
