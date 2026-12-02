@@ -1,8 +1,8 @@
 # Mailbox Worker (worker/)
 
 Server side of the automatic plan updates: Cloudflare Worker + KV (free plan), TypeScript, no runtime dependencies.
-API, limits and deploy steps: `README.md`. The maintainer deploys; never run `wrangler deploy`, `login`, `kv` commands
-against the real account or `delete` yourself, and never use the dashboard.
+API, limits and deploy steps: `README.md`. The maintainer deploys (dashboard). Claude never runs `wrangler` (not even
+`wrangler dev` or `--dry-run`), never reads `~/.config/.wrangler`, never uses the dashboard (see `.claude/CLAUDE.md`).
 
 - `src/index.ts` = entry point, only `export default { fetch }` (workerd rejects any other export of the main module).
   `src/mailbox.ts` = everything else (`handle(request, env)`, exported helpers for the tests). `src/env.d.ts` = the
@@ -18,6 +18,4 @@ against the real account or `delete` yourself, and never use the dashboard.
 - Tests: `npm test` (dist check + `@cloudflare/vitest-plugin` in Miniflare: every request test runs against `src/` and
   `dist/worker.js`; each request gets a random `CF-Connecting-IP`, since the real binding limits in Miniflare too),
   `npm run check`. `scripts/smoke.sh <url>` (curl/openssl) and `scripts/smoke.mjs <url>` (plain Node) check a deployed
-  instance (`SMOKE_ALLOW_HTTP=1` for a local `wrangler dev` on 127.0.0.1). `npx wrangler deploy --dry-run --outdir
-  <scratch dir>` validates the config without an account. Stop local `wrangler dev` by its PID / process group, never
-  `pkill -f` (the pattern matches the calling shell).
+  instance; the maintainer runs them (`SMOKE_ALLOW_HTTP=1` allows a local server on 127.0.0.1).
