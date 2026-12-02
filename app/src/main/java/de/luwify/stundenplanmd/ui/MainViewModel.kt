@@ -858,6 +858,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch { repo.setShareChanges(on) }
     }
 
+    fun setShareNotes(on: Boolean) {
+        viewModelScope.launch { repo.setShareNotes(on) }
+    }
+
     fun reorderFriends(ids: List<String>) {
         viewModelScope.launch { repo.reorderFriends(ids) }
     }

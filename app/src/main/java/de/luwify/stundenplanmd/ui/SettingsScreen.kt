@@ -39,6 +39,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -221,6 +222,17 @@ fun SettingsScreen(
                         SwitchRow(stringResource(R.string.share_changes), stringResource(R.string.share_changes_hint), myShare.withChanges, vm::setShareChanges)
                     }
 
+                    // Notes go with my own changes: off (and shown off) while those aren't shared.
+                    item(key = "share-notes") {
+                        SwitchRow(
+                            stringResource(R.string.share_notes),
+                            stringResource(if (myShare.withChanges) R.string.share_notes_hint else R.string.share_notes_needs_changes),
+                            myShare.withChanges && myShare.withNotes,
+                            enabled = myShare.withChanges,
+                            onChange = vm::setShareNotes,
+                        )
+                    }
+
                     item(key = "auto") {
                         Row(
                             Modifier.fillMaxWidth().clickable { showAuto = true }.heightIn(min = 56.dp).padding(vertical = 8.dp),
@@ -367,20 +379,28 @@ private fun SubjectRow(subject: Subject, rgb: Int, hidden: Boolean, onClick: () 
 
 /** A setting with a title, an explanation and a switch; the whole row toggles. */
 @Composable
-internal fun SwitchRow(title: String, hint: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+internal fun SwitchRow(title: String, hint: String, checked: Boolean, onChange: (Boolean) -> Unit) = SwitchRow(title, hint, checked, true, onChange)
+
+/** [SwitchRow] that can be off limits ([enabled] false: dimmed, doesn't toggle). */
+@Composable
+internal fun SwitchRow(title: String, hint: String, checked: Boolean, enabled: Boolean, onChange: (Boolean) -> Unit) {
     Row(
         Modifier
             .fillMaxWidth()
-            .toggleable(value = checked, role = Role.Switch, onValueChange = onChange)
+            .toggleable(value = checked, enabled = enabled, role = Role.Switch, onValueChange = onChange)
             .padding(top = 12.dp, bottom = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.bodyLarge)
+            Text(
+                title,
+                style = MaterialTheme.typography.bodyLarge,
+                color = if (enabled) Color.Unspecified else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f),
+            )
             Text(hint, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         Spacer(Modifier.width(16.dp))
-        Switch(checked = checked, onCheckedChange = null)
+        Switch(checked = checked, onCheckedChange = null, enabled = enabled)
     }
 }
 

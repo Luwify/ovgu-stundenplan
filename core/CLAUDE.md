@@ -46,7 +46,8 @@
   - `sync/`: automatic plan updates through the encrypted mailbox (server: `worker/`). `Mailbox.kt`: `MailboxRef`
     (server byte, id = SHA-256(write token), key; never prints the key), `Base64Url` (canonical only),
     `MailboxEnvelope` (blob = "SPMB" | 1 | seq u64 | nonce 12 | AES-256-GCM(ct ‖ tag); aad = header + mailbox id;
-    plaintext = u32 length + share payload (format 4, no mailbox) + zeros to 1 KiB; framing only, no crypto).
+    plaintext = u32 length + share payload (format 4, or 6 with my notes; never a mailbox) + zeros to 1 KiB; framing
+    only, no crypto).
     `AutoUpdate.kt`: stored types (`AutoUpdates` switches, `OwnMailbox` with the token, `FriendMailbox` with `lastSeq`
     = seq of the plan shown, `RetiredMailbox` (pending, then `done` without the token, the newest 20 kept)),
     device-local `SyncState` (per mailbox id: lastCheck, etag + etagSeq, missing/gone, broken; upload back-off;

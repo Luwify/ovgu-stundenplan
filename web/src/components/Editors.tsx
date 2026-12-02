@@ -15,11 +15,11 @@ function Radio(props: { checked: boolean; label: string; onClick: () => void; na
   )
 }
 
-export function Switch(props: { checked: boolean; label: string; hint?: string; onChange: (on: boolean) => void }) {
+export function Switch(props: { checked: boolean; label: string; hint?: string; disabled?: boolean; onChange: (on: boolean) => void }) {
   return (
-    <label class="switch-row">
+    <label class={props.disabled ? 'switch-row disabled' : 'switch-row'}>
       <span class="switch-text"><span>{props.label}</span>{props.hint && <span class="muted small">{props.hint}</span>}</span>
-      <input type="checkbox" role="switch" class="switch" checked={props.checked} onChange={(e) => props.onChange((e.target as HTMLInputElement).checked)} />
+      <input type="checkbox" role="switch" class="switch" checked={props.checked} disabled={props.disabled} onChange={(e) => props.onChange((e.target as HTMLInputElement).checked)} />
     </label>
   )
 }

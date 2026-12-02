@@ -90,6 +90,8 @@
   the server deleted my mailbox (`sendStopped`). `FriendDialog`: status (`AutoUpdate.status`: off hint,
   not fetched yet, "Automatisch aktualisiert vor …", gone, unreadable), "Zuletzt geprüft vor …", "Jetzt prüfen";
   without a mailbox the old update-by-hand hint. `agoText` (Format.kt): "vor n Minuten/Stunden/Tagen", per minute.
+- Settings "Notizen teilen" below "Eigene Änderungen teilen" (`SwitchRow` with `enabled`: off and dimmed while my
+  changes aren't shared). In a friend's plan `PersonalBox` labels their note "Notiz von <Name>".
 
 ## Language
 - `AppLanguage` (copied from Mensa MD): System / Deutsch / English dropdown at the top of the settings. Android 13+:

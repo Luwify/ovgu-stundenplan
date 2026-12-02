@@ -76,7 +76,7 @@ object Base64Url {
  * [seq] is the upload time in milliseconds, strictly increasing per mailbox; the tag covers it (through the aad), so the
  * server can't change it, and receivers apply only a higher one (no rollback to an older blob). The mailbox id in the
  * aad binds a blob to its mailbox. The padding hides small changes of the plan's size. The payload is a share payload
- * (format 4, [de.luwify.stundenplanmd.core.share.ShareCodec.qrPayload]) without a mailbox.
+ * ([de.luwify.stundenplanmd.core.share.ShareCodec.qrPayload]: format 4, or 6 when it carries notes) without a mailbox.
  */
 object MailboxEnvelope {
     val MAGIC = byteArrayOf(0x53, 0x50, 0x4d, 0x42) // "SPMB"

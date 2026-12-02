@@ -270,6 +270,10 @@ object StoreEdits {
     fun setShareChanges(current: StoredData, on: Boolean): StoredData =
         if (current.share.withChanges == on) current else current.copy(share = current.share.copy(withChanges = on))
 
+    /** "Notizen teilen": my notes on dates and manual courses go into shares (only while my changes do). */
+    fun setShareNotes(current: StoredData, on: Boolean): StoredData =
+        if (current.share.withNotes == on) current else current.copy(share = current.share.copy(withNotes = on))
+
     /** My share identity: the id ([newId]) is used only when I have none; [name] null or blank keeps the stored one. */
     fun shareIdentity(current: StoredData, name: String?, newId: String): StoredData {
         val next = current.share.copy(id = current.share.id ?: newId, name = name?.trim()?.ifEmpty { null } ?: current.share.name)

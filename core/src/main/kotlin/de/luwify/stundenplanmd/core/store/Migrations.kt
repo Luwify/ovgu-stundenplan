@@ -89,7 +89,8 @@ object Migrations {
         // types of the subject, so names look the same as before.
         7 to { o -> JsonObject(o + ("hidden" to (o["hidden"] ?: JsonObject(emptyMap())))) },
         // 9: automatic updates. New: `autoUpdates` (both switches off), `mailboxes` (friends' mailboxes),
-        // `retiredMailboxes` (mine to delete on the server); MyShare.mailbox has a default (none).
+        // `retiredMailboxes` (mine to delete on the server); MyShare.mailbox and MyShare.withNotes have defaults (none,
+        // off: notes stay private as before).
         8 to { o ->
             JsonObject(
                 o + mapOf(

@@ -107,6 +107,14 @@ export function Settings(props: {
           checked={identity.withChanges}
           onChange={(on) => { core.edit.setShareChanges(on); void m.commit() }}
         />
+        {/* Notes go with my own changes: off (and shown off) while those aren't shared. */}
+        <Switch
+          label={t('share_notes')}
+          hint={t(identity.withChanges ? 'share_notes_hint' : 'share_notes_needs_changes')}
+          checked={identity.withChanges && identity.withNotes}
+          disabled={!identity.withChanges}
+          onChange={(on) => { core.edit.setShareNotes(on); void m.commit() }}
+        />
         <button type="button" class="settings-row" data-testid="auto-updates" onClick={() => setAuto(true)}>
           <span class="list-text">
             <span>{t('auto_title')}</span>

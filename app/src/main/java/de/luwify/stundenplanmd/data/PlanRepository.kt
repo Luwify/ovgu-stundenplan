@@ -217,6 +217,8 @@ class PlanRepository(dir: File) {
 
     suspend fun setShareChanges(on: Boolean) { edit { StoreEdits.setShareChanges(it, on) } }
 
+    suspend fun setShareNotes(on: Boolean) { edit { StoreEdits.setShareNotes(it, on) } }
+
     /** My share identity; the id is made on first use. [name] null keeps the stored one. */
     suspend fun shareIdentity(name: String? = null): MyShare = mutex.withLock {
         val current = _data.value ?: StoredData()

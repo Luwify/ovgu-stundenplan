@@ -326,7 +326,7 @@ export class Core {
     this.c.setFavorite(id, favorite)
   }
 
-  shareIdentity(): { id: string | null; name: string | null; withChanges: boolean } {
+  shareIdentity(): { id: string | null; name: string | null; withChanges: boolean; withNotes: boolean } {
     return JSON.parse(this.c.shareIdentity())
   }
 
@@ -469,6 +469,7 @@ export interface Edits {
   orphans(): Orphan[]
   deleteChange(index: number): void
   setShareChanges(on: boolean): void
+  setShareNotes(on: boolean): void
   subjects(personId: string): SubjectInfo[]
   setSubjectStyle(personId: string, subjectKey: string, shortName: string | null, color: number | null, typed: Record<string, string | null>): void
   moveCourse(personId: string, courseKey: string, target: string): void
@@ -508,6 +509,7 @@ export function edits(c: core.WebCore): Edits {
     orphans: () => JSON.parse(c.orphans()),
     deleteChange: (i) => c.deleteChange(i),
     setShareChanges: (on) => c.setShareChanges(on),
+    setShareNotes: (on) => c.setShareNotes(on),
     subjects: (p) => JSON.parse(c.subjects(p)),
     setSubjectStyle: (p, s, short, color, typed) => c.setSubjectStyle(p, s, short, color ?? -1, JSON.stringify(typed)),
     moveCourse: (p, k, target) => c.moveCourse(p, k, target),

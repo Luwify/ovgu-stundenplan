@@ -87,15 +87,21 @@ object StoreOps {
         val id = identity.id ?: return null
         val name = identity.name ?: return null
         val plan = data.myPlan
-        // Manual courses go with my own changes ("Eigene Änderungen teilen"), without their notes (notes are mine).
+        // Manual courses go with my own changes ("Eigene Änderungen teilen"), their notes only with "Notizen teilen".
         val withChanges = data.share.withChanges
+        val withNotes = withChanges && data.share.withNotes
         // So do my rhythms for biweekly series (sent as the dates they give).
-        val all = if (withChanges) data.myEvents.map { if (it.isManual) it.copy(notes = "") else it } else data.myLsfEvents
+        val all = if (withChanges) data.myEvents.map { if (it.isManual && !withNotes) it.copy(notes = "") else it } else data.myLsfEvents
         // What I hid stays on my phone: hidden courses are left out, hidden dates listed so the friend never sees them.
-        // Notes never leave the phone ([PersonalChange.forSharing]); my changes only while the setting is on.
+        // My changes only while the setting is on; their notes only while "Notizen teilen" is on too
+        // ([PersonalChange.forSharing] drops them).
         val shared = Hiding.forSharing(
             all,
-            if (withChanges) data.personalChanges.mapNotNull { it.forSharing() } else emptyList(),
+            when {
+                withNotes -> data.personalChanges.filterNot { it.isEmpty }
+                withChanges -> data.personalChanges.mapNotNull { it.forSharing() }
+                else -> emptyList()
+            },
             data.hidingOf(StoredData.ME, data.myEvents),
         )
         val events = shared.events

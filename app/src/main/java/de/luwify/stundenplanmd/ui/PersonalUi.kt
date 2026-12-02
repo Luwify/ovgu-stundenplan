@@ -169,7 +169,11 @@ fun PersonalBox(item: Timed, who: String?) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Icon(NoteIcon, null, Modifier.size(16.dp), tint = scheme.onSurfaceVariant)
                 Text(
-                    stringResource(if (p.noteFromSeries) R.string.personal_note_series else R.string.personal_note),
+                    // In a friend's plan the note is theirs (shared with "Notizen teilen").
+                    when {
+                        who == null -> stringResource(if (p.noteFromSeries) R.string.personal_note_series else R.string.personal_note)
+                        else -> stringResource(if (p.noteFromSeries) R.string.personal_note_series_by else R.string.personal_note_by, who)
+                    },
                     style = MaterialTheme.typography.labelMedium,
                     color = scheme.onSurfaceVariant,
                 )

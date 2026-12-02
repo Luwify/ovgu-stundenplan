@@ -273,6 +273,8 @@
     <string name="personal_changed_by">Von %1$s geändert</string>
     <string name="personal_note">Deine Notiz</string>
     <string name="personal_note_series">Deine Notiz (alle kommenden Termine)</string>
+    <string name="personal_note_by">Notiz von %1$s</string>
+    <string name="personal_note_series_by">Notiz von %1$s (alle kommenden Termine)</string>
     <string name="st_badge">s.t.</string>
     <string name="st_long">s.t.: beginnt pünktlich (ohne akademisches Viertel)</string>
     <string name="personal_room">Raum: %1$s statt %2$s</string>
@@ -309,7 +311,10 @@
     <string name="note_marker">Mit Notiz</string>
     <string name="own_marker">Von dir geändert</string>
     <string name="share_changes">Eigene Änderungen teilen</string>
-    <string name="share_changes_hint">Absagen, Räume, Zeiten und s.t. kommen mit in deine Freigaben. Notizen werden nie geteilt.</string>
+    <string name="share_changes_hint">Absagen, Räume, Zeiten und s.t. kommen mit in deine Freigaben.</string>
+    <string name="share_notes">Notizen teilen</string>
+    <string name="share_notes_hint">Deine Notizen zu Terminen und eigenen Kursen kommen mit in deine Freigaben und automatischen Updates. Wer sie hat, kann sie weitergeben. Ältere App-Versionen öffnen solche Freigaben erst nach einem Update.</string>
+    <string name="share_notes_needs_changes">Nur zusammen mit „Eigene Änderungen teilen“.</string>
     <string name="fit_landscape">Querformat an Bildschirm anpassen</string>
     <string name="fit_landscape_hint">Die Wochenansicht wird gestaucht und zeigt den ganzen Tag ohne Scrollen.</string>
     <string name="free_gap">Frei · %1$s</string>

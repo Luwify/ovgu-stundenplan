@@ -50,7 +50,7 @@ FreeGaps, ManualCourses, Subjects), but the *StoredData edits* that use it live 
 | "Zu meinem Plan" / Entfernen / In deinem Plan | `DetailSheet`, `FriendCourses`, `addFromFriend/removeAdded` | partial | done | (A, 3) |
 | Added courses ("Hinzugefügter Kurs" box, remove group) | `DetailSheet` | partial | done | (A, 3) |
 | Drawer now-line, Stand | `PlanDrawer` | yes | done | — |
-| My share: name, "Eigene Änderungen teilen" | `SettingsScreen` | partial | done | toggle (A, 5) |
+| My share: name, "Eigene Änderungen teilen", "Notizen teilen" | `SettingsScreen` | partial | done | toggle (A, 5); notes: `edit.spec.ts` (share file, friend sees "Notiz von …") |
 | QR show (single / animated) + scan | `QrScreens` | yes | done | — |
 | Backup export/import with undo, reminder | `SettingsScreen` | yes | done | round-trip tests with all new data (each phase) |
 | Landscape squash setting | `ThemeSettings.fitLandscape` | — | done | extras.display.fitLandscape; off = min 40 px/h |

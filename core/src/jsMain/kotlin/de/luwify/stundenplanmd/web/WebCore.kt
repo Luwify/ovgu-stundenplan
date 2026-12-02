@@ -467,6 +467,8 @@ class WebCore(stateJson: String?) {
 
     fun setShareChanges(on: Boolean) = set(StoreEdits.setShareChanges(data, on))
 
+    fun setShareNotes(on: Boolean) = set(StoreEdits.setShareNotes(data, on))
+
     // ---- subjects
 
     private fun courseOf(personId: String, courseKey: String): Course? =
@@ -731,7 +733,7 @@ class WebCore(stateJson: String?) {
     // ---- sharing
 
     /** {id, name}: my share identity (id null until the first share). */
-    fun shareIdentity(): String = obj("id" to data.share.id, "name" to data.share.name, "withChanges" to data.share.withChanges).toString()
+    fun shareIdentity(): String = obj("id" to data.share.id, "name" to data.share.name, "withChanges" to data.share.withChanges, "withNotes" to data.share.withNotes).toString()
 
     /** Sets my share name; [newId] (16 hex digits from crypto.getRandomValues) is used only if I have no id yet. */
     fun setShareName(name: String, newId: String) {
@@ -751,7 +753,7 @@ class WebCore(stateJson: String?) {
         }
     }
 
-    /** The QR payload (format 4) of [personId]'s plan as I'd share it; null without a name or events. */
+    /** The QR payload (format 4, or 6 with notes on own changes) of [personId]'s plan as I'd share it; null without a name or events. */
     fun qrPayload(personId: String, nowMs: Double): ByteArray? = shared(personId, nowMs)?.let { ShareCodec.qrPayload(it) }
 
     /** A friend's plan forwarded under [name] (their shared name or my local one). */

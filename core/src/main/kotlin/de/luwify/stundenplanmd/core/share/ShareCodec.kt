@@ -37,7 +37,7 @@ data class SharedPlan(
     val settings: Map<String, CourseSetting>,
     /** File profile: every note and the raw SUMMARY are included. */
     val complete: Boolean,
-    /** The sender's own changes (cancellations, rooms, times, s.t.; never notes). */
+    /** The sender's own changes (cancellations, rooms, times, s.t.; notes only while they share notes: format 6). */
     val changes: List<PersonalChange> = emptyList(),
     /** Shared by an app before 1.2.2 and its biweekly series were converted; some dates after a week 53 may differ. */
     val legacy: Boolean = false,
@@ -71,8 +71,9 @@ sealed interface ShareResult {
  * animated frames ([ShareFrames]). File: `SPMD` + payload in the lowest version 1 to 3 that holds the plan (complete,
  * so older apps still read files). Versions 1 to 3 in a QR (apps before 1.5) leave out the raw SUMMARY and notes of
  * series and cap notes of single events; such events are flagged [Event.notesShortened], which reading keeps.
- * A share with a [SharedPlan.mailbox] is version 6, as QR and as file (the format-4 container plus the mailbox section):
- * older apps ask for an update instead of importing a plan that would silently never update.
+ * A share with a [SharedPlan.mailbox] or with notes on own changes is version 6, as QR and as file (the format-4
+ * container plus an extension byte and those sections): older apps ask for an update instead of importing a plan that
+ * would silently never update or lose the notes.
  */
 object ShareCodec {
     /**
@@ -80,13 +81,19 @@ object ShareCodec {
      * 3: hidden dates and the type parts of short names ([CourseSetting.typeShortName]) appended after those.
      * A plan is written in the lowest version that holds everything it has (none of them: 1, which every app reads).
      * 4: the QR container (CRC32, preset dictionary) over the full layout-3 body. 5 is not a version: it is the first
-     * byte of an animated frame ([FRAME_TAG]). 6: the format-4 container with the mailbox section (server, id, key, seq) at
-     * the end of the body, for QR and file, written only when the plan has a [SharedPlan.mailbox].
+     * byte of an animated frame ([FRAME_TAG]). 6: the format-4 container; after the layout-3 sections an extension byte
+     * (bit 0: the mailbox section = server, id, key, seq; bit 1: a note per own change, in their order), for QR and
+     * file, written only when the plan has a [SharedPlan.mailbox] or an own change with a note.
      */
     const val VERSION = 6
 
-    /** The version of a share with a mailbox. */
+    /** The version of a share with a mailbox or with notes on own changes ([needsExtensions]). */
     const val MAILBOX_VERSION = 6
+    private const val EXT_MAILBOX = 1
+    private const val EXT_NOTES = 2
+
+    /** Version 6 is needed: a mailbox, or an own change with a note (versions 1 to 4 have no field for those). */
+    fun needsExtensions(plan: SharedPlan): Boolean = plan.mailbox != null || plan.changes.any { it.note != null }
 
     /** First byte of an animated frame ([ShareFrames]); older apps read it as a version and ask for an update. */
     const val FRAME_TAG = 5
@@ -120,11 +127,11 @@ object ShareCodec {
 
     /**
      * Version 4 (the QR path since 1.5): everything the file holds, nothing shortened. Version byte, CRC32 of the body,
-     * raw deflate 9 of the body with the preset dictionary [ShareDictionary]. With a mailbox: version 6, the same
-     * container with the mailbox section at the end of the body.
+     * raw deflate 9 of the body with the preset dictionary [ShareDictionary]. With a mailbox or notes on own changes:
+     * version 6, the same container with the extension sections at the end of the body.
      */
     fun qrPayload(plan: SharedPlan): ByteArray {
-        val version = if (plan.mailbox != null) MAILBOX_VERSION else 4
+        val version = if (needsExtensions(plan)) MAILBOX_VERSION else 4
         val body = Body.write(plan, complete = true, legacy = false, layout = version)
         val crc = CRC32().apply { update(body) }.value
         val out = ByteArrayOutputStream()
@@ -134,8 +141,8 @@ object ShareCodec {
         return out.toByteArray()
     }
 
-    /** `SPMD` + the lowest version 1 to 3 (readable by older apps), or + version 6 when the plan has a mailbox. */
-    fun file(plan: SharedPlan): ByteArray = FILE_MAGIC + if (plan.mailbox != null) qrPayload(plan) else payload(plan, complete = true)
+    /** `SPMD` + the lowest version 1 to 3 (readable by older apps), or + version 6 ([needsExtensions]). */
+    fun file(plan: SharedPlan): ByteArray = FILE_MAGIC + if (needsExtensions(plan)) qrPayload(plan) else payload(plan, complete = true)
 
     /** A file's bytes: binary (`SPMD` + payload) or a saved QR text (`SPMD:`, which also starts with the magic). */
     fun parse(bytes: ByteArray): ShareResult {
@@ -187,7 +194,7 @@ object ShareCodec {
 
     /**
      * The lowest version 1 to 3 that holds everything in [plan] (older apps say a newer version is needed for a higher
-     * one). A mailbox is not part of these versions: [file] and [qrPayload] write 6 for it.
+     * one). A mailbox and notes on own changes are not part of these versions: [file] and [qrPayload] write 6 for them.
      */
     fun version(plan: SharedPlan): Int = when {
         plan.hidden.isNotEmpty() || plan.settings.values.any { !it.typeShortName.isNullOrBlank() } -> 3
@@ -258,7 +265,7 @@ object ShareCodec {
         return "${room.substringBefore("-")} - $room" + (if (alias.isNotEmpty()) " ($alias)" else "") + (if (cap.isNotEmpty()) " ($cap Pl.)" else "")
     }
 
-    private object Body {
+    internal object Body {
         private val lsfUid = Regex("^(\\d{6})(\\d{6})$")
 
         /** [layout]: the version whose sections are written (2: own changes, s.t.; 3: hidden dates, type short names). */
@@ -312,9 +319,13 @@ object ShareCodec {
                 recurrence(cols[8], cols[9], e, legacy)
             }
 
-            // Own changes (version 2): appointment UID, date, flags, until, room, time. Notes are never sent.
+            // Own changes (version 2): appointment UID, date, flags, until, room, time. Their notes only in layout 6 (an
+            // extension section), where a change with nothing but a note is sent too.
             val changes = Out()
-            val shared = plan.changes.mapNotNull { it.forSharing() }
+            val withNotes = layout >= MAILBOX_VERSION && plan.changes.any { it.note != null }
+            val shared = if (withNotes) plan.changes.filterNot { it.isEmpty } else plan.changes.mapNotNull { it.forSharing() }
+            val notes = Out()
+            if (withNotes) shared.forEach { notes.varint(opt(it.note)) }
             for (c in shared) {
                 changes.varint(s(c.uid))
                 changes.zigzag(ChronoUnit.DAYS.between(base, c.date))
@@ -359,11 +370,16 @@ object ShareCodec {
                 out.varint(typed.size); out.bytes(types.toByteArray())
             }
             if (layout >= MAILBOX_VERSION) {
+                val m = plan.mailbox
+                out.byte((if (m != null) EXT_MAILBOX else 0) or (if (withNotes) EXT_NOTES else 0))
                 // Version 6: the mailbox (raw bytes: the id and key are random, deflate can't shrink them), then the
                 // sender's last upload seq (u64, big-endian).
-                val m = requireNotNull(plan.mailbox) { "mailbox" }
-                out.byte(m.server); out.bytes(m.id); out.bytes(m.key)
-                for (i in 0 until 8) out.byte(((m.seq ushr (56 - 8 * i)) and 0xff).toInt())
+                if (m != null) {
+                    out.byte(m.server); out.bytes(m.id); out.bytes(m.key)
+                    for (i in 0 until 8) out.byte(((m.seq ushr (56 - 8 * i)) and 0xff).toInt())
+                }
+                // Then a note per own change (string index + 1, 0 = none), in the order of the changes section.
+                if (withNotes) out.bytes(notes.toByteArray())
             }
             return out.toByteArray()
         }
@@ -499,12 +515,15 @@ object ShareCodec {
                 require(i in rawSettings.indices) { "type short name" }
                 i to s(r.varint())
             }.toMap()
-            val mailbox = if (version < MAILBOX_VERSION) null else {
+            val ext = if (version < MAILBOX_VERSION) 0 else r.byte()
+            require(ext and (EXT_MAILBOX or EXT_NOTES).inv() == 0) { "extensions" }
+            val mailbox = if (ext and EXT_MAILBOX == 0) null else {
                 val server = r.byte(); val id = r.bytes(MailboxRef.ID_BYTES); val key = r.bytes(MailboxRef.KEY_BYTES)
                 var seq = 0L
                 repeat(8) { seq = (seq shl 8) or r.byte().toLong() }
                 MailboxRef(server, id, key, seq)
             }
+            val changeNotes = if (ext and EXT_NOTES == 0) null else List(changes.size) { opt(r.varint())?.takeIf { it.isNotBlank() } }
             require(r.atEnd()) { "trailing data" }
 
             val withSt = events0.mapIndexed { i, e -> if (st[i]) e.copy(st = true) else e }
@@ -517,7 +536,7 @@ object ShareCodec {
             return SharedPlan(
                 personId, name, exportedOn, planDate, events, settings, complete = flags and FLAG_ALL_NOTES != 0, changes = changes,
                 legacy = converted.incomplete, hidden = hidden, mailbox = mailbox,
-            )
+            ).let { p -> if (changeNotes == null) p else p.copy(changes = changes.mapIndexed { i, c -> c.copy(note = changeNotes[i]) }.filterNot { it.isEmpty }) }
         }
 
         /** INTERVAL=2 in the calendar-week rhythm of [start] ([parity]), or every 14 days from it (older apps). */

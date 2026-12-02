@@ -279,6 +279,8 @@
     <string name="personal_changed_by">Changed by %1$s</string>
     <string name="personal_note">Your note</string>
     <string name="personal_note_series">Your note (all upcoming dates)</string>
+    <string name="personal_note_by">Note from %1$s</string>
+    <string name="personal_note_series_by">Note from %1$s (all upcoming dates)</string>
     <string name="st_badge">s.t.</string>
     <string name="st_long">s.t.: starts on the hour (no academic quarter)</string>
     <string name="personal_room">Room: %1$s instead of %2$s</string>
@@ -315,7 +317,10 @@
     <string name="note_marker">Has a note</string>
     <string name="own_marker">Changed by you</string>
     <string name="share_changes">Share own changes</string>
-    <string name="share_changes_hint">Cancellations, rooms, times and s.t. go into your shares. Notes are never shared.</string>
+    <string name="share_changes_hint">Cancellations, rooms, times and s.t. go into your shares.</string>
+    <string name="share_notes">Share notes</string>
+    <string name="share_notes_hint">Your notes on dates and your own courses go into your shares and automatic updates. Whoever has them can pass them on. Older app versions need an update to open such shares.</string>
+    <string name="share_notes_needs_changes">Only together with “Share own changes”.</string>
     <string name="fit_landscape">Fit to screen in landscape</string>
     <string name="fit_landscape_hint">The week view squashes to show the whole day without scrolling.</string>
     <string name="free_gap">Free · %1$s</string>

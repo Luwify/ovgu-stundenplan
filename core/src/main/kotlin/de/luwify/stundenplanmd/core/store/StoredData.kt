@@ -35,11 +35,18 @@ object SubjectPalette {
 
 /**
  * How I appear in shares: [id] is made at the first share, [name] asked then. [withChanges]: my own cancellations,
- * room/time changes and s.t. go into shares ("Eigene Änderungen teilen"; notes never do). [mailbox]: my mailbox for
- * automatic updates (with its write token), while sending is on.
+ * room/time changes, s.t. and manual courses go into shares ("Eigene Änderungen teilen"). [withNotes]: so do my notes on
+ * dates and manual courses ("Notizen teilen", off by default; only together with [withChanges]). [mailbox]: my mailbox
+ * for automatic updates (with its write token), while sending is on.
  */
 @Serializable
-data class MyShare(val id: String? = null, val name: String? = null, val withChanges: Boolean = true, val mailbox: OwnMailbox? = null)
+data class MyShare(
+    val id: String? = null,
+    val name: String? = null,
+    val withChanges: Boolean = true,
+    val mailbox: OwnMailbox? = null,
+    val withNotes: Boolean = false,
+)
 
 /**
  * Everything the app stores: me and friends (people + plans; the order of [people] is the drawer order), my course settings (keyed by course key) and, per

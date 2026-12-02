@@ -179,7 +179,9 @@ function PersonalBox({ item: it, who }: { item: Item; who: string | null }) {
       {p.st && st}
       {p.note && (
         <div class="field-block">
-          <div class="field-label with-icon"><Icon name="note" size={16} />{t(p.noteFromSeries ? 'personal_note_series' : 'personal_note')}</div>
+          <div class="field-label with-icon"><Icon name="note" size={16} />{who === null
+            ? t(p.noteFromSeries ? 'personal_note_series' : 'personal_note')
+            : t(p.noteFromSeries ? 'personal_note_series_by' : 'personal_note_by', who)}</div>
           <div class="field-text pre">{p.note}</div>
         </div>
       )}

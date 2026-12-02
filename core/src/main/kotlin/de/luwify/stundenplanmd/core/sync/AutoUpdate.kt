@@ -288,8 +288,8 @@ object AutoUpdate {
     fun shareable(data: StoredData): Boolean = data.autoUpdates.send && data.share.mailbox?.claimed == true
 
     /**
-     * An upload to do: blob parts for mailbox [idText] ([id], [key]) with [token]; [payload] = my share (format 4, no
-     * mailbox) to seal with [seq]; [crc]/[size] = its fingerprint for [uploaded].
+     * An upload to do: blob parts for mailbox [idText] ([id], [key]) with [token]; [payload] = my share (format 4, or 6
+     * with my notes; never a mailbox) to seal with [seq]; [crc]/[size] = its fingerprint for [uploaded].
      */
     class Upload(
         val idText: String,

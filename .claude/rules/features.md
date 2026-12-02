@@ -17,7 +17,9 @@ paths:
   auswählen": every date of the group incl. ones cancelled for me or hidden (DATE `Hidden`), checked = takes place; for
   the unchecked ones it asks each time "Als ausgefallen zeigen" / "Ausblenden" (preselected only if they already share
   one state; nothing remembered), `PlanRepository.setDates` writes cancellations and hidden dates at once, never both), markers: dashed violet border + pencil (`PlanColors.own`), note icon, s.t. badge; LSF changes keep amber.
-- Sharing: notes never; the rest while `MyShare.withChanges` ("Eigene Änderungen teilen"); friend's in
+- Sharing: the rest while `MyShare.withChanges` ("Eigene Änderungen teilen"); notes (of changes and manual courses)
+  only while `MyShare.withNotes` too ("Notizen teilen", off by default, disabled without the former; share format 6),
+  shown in the friend's plan as "Notiz von <Name>"; friend's in
   `Plan.sharedChanges`, shown as "Von <Name> geändert".
 
 ## Hiding (any plan, local)
@@ -54,7 +56,8 @@ paths:
   (new subject = `own:` key). `Event.st` (course-level s.t.; own changes compare against it). Delete removes its settings
   and my changes to it (undo = previous StoredData). UI: "+" in my top bar -> `ManualCourseEditor`; plus badge
   (`ManualBadge`) in week/day view, "Eigener Kurs" box with edit/delete in the detail sheet; own-change actions apply.
-- Shared with the own changes (no notes); share format 2 also carries s.t. flags; manual events or s.t. -> version 2.
+- Shared with the own changes (the note only with "Notizen teilen", in the event's note field); share format 2 also
+  carries s.t. flags; manual events or s.t. -> version 2.
   Together: only the exact fallback (no LSF course id).
 
 ## Product decisions (v1)
