@@ -1,5 +1,6 @@
 package de.luwify.stundenplanmd.data
 
+import de.luwify.stundenplanmd.core.sync.AutoUpdate
 import de.luwify.stundenplanmd.core.store.StoredData
 import de.luwify.stundenplanmd.core.store.MyShare
 import de.luwify.stundenplanmd.core.store.StoreEdits
@@ -137,13 +138,17 @@ class PlanRepository(dir: File) {
         FriendImport.Imported(r.person, replaced = r.replaced, previous = current)
     }
 
-    suspend fun restore(previous: StoredData) = mutex.withLock { write(previous) }
+    /** An undo: [previous] back, except my mailboxes, which stay as they are now ([AutoUpdate.keepingMailboxes]). */
+    suspend fun restore(previous: StoredData) = mutex.withLock {
+        write(_data.value?.let { AutoUpdate.keepingMailboxes(it, previous) } ?: previous)
+    }
 
     suspend fun readIcs(): String? = withContext(Dispatchers.IO) { store.readIcs() }
 
     /** Replaces plan, settings and the raw import ([ics] null removes it): backup import and its undo. */
     suspend fun replaceAll(data: StoredData, ics: String?) = mutex.withLock {
-        write(data)
+        // A restore never brings back a mailbox this device retired, nor drops the one in use.
+        write(_data.value?.let { AutoUpdate.keepingMailboxes(it, data) } ?: data)
         withContext(Dispatchers.IO) { store.writeIcs(ics) }
     }
 

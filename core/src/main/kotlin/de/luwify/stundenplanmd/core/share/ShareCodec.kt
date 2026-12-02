@@ -80,7 +80,7 @@ object ShareCodec {
      * 3: hidden dates and the type parts of short names ([CourseSetting.typeShortName]) appended after those.
      * A plan is written in the lowest version that holds everything it has (none of them: 1, which every app reads).
      * 4: the QR container (CRC32, preset dictionary) over the full layout-3 body. 5 is not a version: it is the first
-     * byte of an animated frame ([FRAME_TAG]). 6: the format-4 container with the mailbox section (server, id, key) at
+     * byte of an animated frame ([FRAME_TAG]). 6: the format-4 container with the mailbox section (server, id, key, seq) at
      * the end of the body, for QR and file, written only when the plan has a [SharedPlan.mailbox].
      */
     const val VERSION = 6
@@ -359,9 +359,11 @@ object ShareCodec {
                 out.varint(typed.size); out.bytes(types.toByteArray())
             }
             if (layout >= MAILBOX_VERSION) {
-                // Version 6: the mailbox (raw bytes: the id and key are random, deflate can't shrink them).
+                // Version 6: the mailbox (raw bytes: the id and key are random, deflate can't shrink them), then the
+                // sender's last upload seq (u64, big-endian).
                 val m = requireNotNull(plan.mailbox) { "mailbox" }
                 out.byte(m.server); out.bytes(m.id); out.bytes(m.key)
+                for (i in 0 until 8) out.byte(((m.seq ushr (56 - 8 * i)) and 0xff).toInt())
             }
             return out.toByteArray()
         }
@@ -497,7 +499,12 @@ object ShareCodec {
                 require(i in rawSettings.indices) { "type short name" }
                 i to s(r.varint())
             }.toMap()
-            val mailbox = if (version < MAILBOX_VERSION) null else MailboxRef(r.byte(), r.bytes(MailboxRef.ID_BYTES), r.bytes(MailboxRef.KEY_BYTES))
+            val mailbox = if (version < MAILBOX_VERSION) null else {
+                val server = r.byte(); val id = r.bytes(MailboxRef.ID_BYTES); val key = r.bytes(MailboxRef.KEY_BYTES)
+                var seq = 0L
+                repeat(8) { seq = (seq shl 8) or r.byte().toLong() }
+                MailboxRef(server, id, key, seq)
+            }
             require(r.atEnd()) { "trailing data" }
 
             val withSt = events0.mapIndexed { i, e -> if (st[i]) e.copy(st = true) else e }

@@ -33,9 +33,10 @@ import java.time.LocalDateTime
 class AutoSyncTest {
     @get:Rule val tmp = TemporaryFolder()
 
-    /** The Worker's rules: id = SHA-256(token), ETag from the content, 404 when missing; counts requests. */
+    /** The Worker's rules: id = SHA-256(token), ETag from the content, 404 when missing, tombstones; counts requests. */
     private class FakeServer : MailboxApi {
         val boxes = HashMap<String, ByteArray>()
+        val tombstones = HashSet<String>()
         val requests = mutableListOf<String>()
         var offline = false
         var busy = false
@@ -57,6 +58,7 @@ class AutoSyncTest {
             if (offline) return MailboxHttp.Write.OFFLINE
             if (busy) return MailboxHttp.Write.BUSY
             if (!authorized(id, token)) return MailboxHttp.Write.REJECTED
+            if (id in tombstones) return MailboxHttp.Write.GONE
             if (blob.size > MailboxEnvelope.MAX_BLOB) return MailboxHttp.Write.REJECTED
             boxes[id] = blob
             return MailboxHttp.Write.OK
@@ -67,6 +69,7 @@ class AutoSyncTest {
             if (offline) return MailboxHttp.Write.OFFLINE
             if (!authorized(id, token)) return MailboxHttp.Write.REJECTED
             boxes.remove(id)
+            tombstones += id
             return MailboxHttp.Write.OK
         }
     }
@@ -209,7 +212,9 @@ class AutoSyncTest {
         val second = s.repo.data.value!!.share.mailbox!!.id
         assertNotNull(server.boxes[second])
         assertNull(server.boxes[first])
-        assertTrue(s.repo.data.value!!.retiredMailboxes.isEmpty())
+        // Remembered as deleted, without its token.
+        assertEquals(listOf(first to true), s.repo.data.value!!.retiredMailboxes.map { it.id to it.done })
+        assertTrue(s.repo.data.value!!.retiredMailboxes.all { it.token.isEmpty() })
 
         // The friend with the old key: missing, gone after an hour.
         r.sync.fetchNow(force = true)
@@ -218,17 +223,64 @@ class AutoSyncTest {
         assertEquals(AutoUpdate.Kind.GONE, AutoUpdate.status(r.repo.data.value!!, r.sync.state.value, "0123456789abcdef").kind)
 
         // Off while offline: deleted later.
+        val secondToken = s.repo.data.value!!.share.mailbox!!.token
         server.offline = true
         s.sync.disableSending()
         assertNull(s.repo.data.value!!.share.mailbox)
-        assertEquals(listOf(second), s.repo.data.value!!.retiredMailboxes.map { it.id })
+        assertEquals(listOf(first to true, second to false), s.repo.data.value!!.retiredMailboxes.map { it.id to it.done })
         assertNotNull(server.boxes[second])
         server.offline = false
         s.sync.sendNow()
         assertNull(server.boxes[second])
-        assertTrue(s.repo.data.value!!.retiredMailboxes.isEmpty())
-        // Nothing of the old mailbox is left in the stored data (the write token neither).
-        assertFalse(File(s.dir, "plans/data.json").readText().contains(second))
+        assertTrue(s.repo.data.value!!.retiredMailboxes.all { it.done })
+        // No write token of a deleted mailbox is left in the stored data.
+        assertFalse(File(s.dir, "plans/data.json").readText().contains(secondToken))
+    }
+
+    @Test
+    fun aResetOnAnotherDeviceStopsThisOne() = runBlocking {
+        // Two phones with the same backup: the same mailbox and token.
+        val a = device(senderData)
+        a.sync.enableSending()
+        val shared = a.repo.data.value!!
+        val b = device(shared)
+        val old = shared.share.mailbox!!.id
+        b.sync.resetAccess()
+        assertTrue(old in server.tombstones)
+        // A's next upload gets 410: sending goes off there, the page says why, nothing is recreated.
+        val subject = de.luwify.stundenplanmd.core.model.Subjects.build(shared.myEvents, shared.courseSettings).first()
+        a.repo.edit { it.copy(courseSettings = de.luwify.stundenplanmd.core.model.Subjects.setStyle(it.courseSettings, subject, "N", 0x00aa00)) }
+        a.sync.sendNow()
+        val after = a.repo.data.value!!
+        assertFalse(after.autoUpdates.send)
+        assertNull(after.share.mailbox)
+        assertTrue(a.sync.state.value.sendStopped)
+        assertNull(server.boxes[old])
+        assertEquals(old, after.retiredMailboxes.single { it.done }.id)
+        // Turning it on again makes a new mailbox; the flag clears with its first upload.
+        a.sync.enableSending()
+        assertNotNull(server.boxes[a.repo.data.value!!.share.mailbox!!.id])
+        assertFalse(a.sync.state.value.sendStopped)
+    }
+
+    @Test
+    fun restoringAnOlderBackupKeepsTheResetMailbox() = runBlocking {
+        val s = device(senderData)
+        s.sync.enableSending()
+        val backup = s.repo.data.value!! // holds mailbox 1 and its token
+        s.sync.resetAccess()
+        val current = s.repo.data.value!!.share.mailbox!!
+        s.repo.replaceAll(backup, null)
+        // Mailbox 2 stays in use; mailbox 1 stays deleted, its token isn't adopted again.
+        assertEquals(current.id, s.repo.data.value!!.share.mailbox!!.id)
+        assertTrue(AutoUpdate.toDelete(s.repo.data.value!!).isEmpty())
+        // The next change goes to mailbox 2; nothing ever writes mailbox 1 again.
+        server.requests.clear()
+        val subject = de.luwify.stundenplanmd.core.model.Subjects.build(backup.myEvents, backup.courseSettings).first()
+        s.repo.edit { it.copy(courseSettings = de.luwify.stundenplanmd.core.model.Subjects.setStyle(it.courseSettings, subject, "R", 0x0000aa)) }
+        s.sync.sendNow()
+        assertEquals(listOf("PUT ${current.id}"), server.requests)
+        assertNull(server.boxes[backup.share.mailbox!!.id])
     }
 
     @Test

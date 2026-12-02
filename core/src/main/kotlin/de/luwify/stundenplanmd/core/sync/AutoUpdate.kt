@@ -42,9 +42,9 @@ data class OwnMailbox(
 }
 
 /**
- * A friend's mailbox, from their share: [lastSeq] = seq of the last blob applied (also "aktualisiert vor ...": the
- * sender's upload time). [reapply]: their plan was imported by hand since, so the mailbox's current blob is applied
- * again even with the same seq (it is the newest plan they have).
+ * A friend's mailbox, from their share: [lastSeq] = seq of the plan shown (the last blob applied, or the seq the share
+ * carried when it was imported by hand; also "aktualisiert vor ...": the sender's upload time). Only a blob with a
+ * higher seq is applied, so the server can't put an older plan back.
  */
 @Serializable
 data class FriendMailbox(
@@ -52,17 +52,19 @@ data class FriendMailbox(
     val id: String,
     val key: String,
     val lastSeq: Long = 0,
-    val reapply: Boolean = false,
 ) {
     fun ref(): MailboxRef = MailboxRef(server, bytes(id), bytes(key))
 
     override fun toString(): String = "FriendMailbox(server=$server, id=$id, lastSeq=$lastSeq)"
 }
 
-/** A mailbox of mine that was turned off or replaced: deleted on the server at the next chance. */
+/**
+ * A mailbox of mine that was turned off or replaced: deleted on the server at the next chance, then kept as [done]
+ * (without the token) so a restored backup or an undo never brings it back ([AutoUpdate.keepingMailboxes]).
+ */
 @Serializable
-data class RetiredMailbox(val id: String, val token: String) {
-    override fun toString(): String = "RetiredMailbox(id=$id)"
+data class RetiredMailbox(val id: String, val token: String, val done: Boolean = false) {
+    override fun toString(): String = "RetiredMailbox(id=$id, done=$done)"
 }
 
 /**
@@ -74,6 +76,8 @@ data class SyncState(
     val checks: Map<String, MailboxCheck> = emptyMap(),
     val uploadFailures: Int = 0,
     val uploadFailedAt: Long? = null,
+    /** The server said my mailbox was deleted (410, e.g. reset on another device): sending went off; the page says why. */
+    val sendStopped: Boolean = false,
 )
 
 /**
@@ -117,6 +121,32 @@ object AutoUpdate {
     /** Longest wait after failed uploads. */
     const val MAX_BACKOFF_MS = 60 * 60_000L
 
+    /** Deleted mailboxes remembered (newest), so they never come back. */
+    const val MAX_DONE_RETIRED = 20
+
+    /**
+     * [data] without mailbox entries that aren't well-formed (wrong sizes, not canonical base64url, negative seq), so
+     * no later step throws on them; my own mailbox dropped that way turns sending off (the switch makes a new one).
+     * Every decode of stored data and backups goes through this: a backup file is untrusted input.
+     */
+    fun sanitized(data: StoredData): StoredData {
+        fun ok(b64: String, size: Int) = Base64Url.decode(b64, size) != null
+        val own = data.share.mailbox
+        val ownOk = own == null || (ok(own.token, MailboxRef.TOKEN_BYTES) && ok(own.id, MailboxRef.ID_BYTES) &&
+            ok(own.key, MailboxRef.KEY_BYTES) && own.seq >= 0)
+        val friends = data.mailboxes.filterValues {
+            it.server in 0..255 && ok(it.id, MailboxRef.ID_BYTES) && ok(it.key, MailboxRef.KEY_BYTES) && it.lastSeq >= 0
+        }
+        val retired = data.retiredMailboxes.filter { ok(it.id, MailboxRef.ID_BYTES) && (it.done || ok(it.token, MailboxRef.TOKEN_BYTES)) }
+        if (ownOk && friends.size == data.mailboxes.size && retired.size == data.retiredMailboxes.size) return data
+        return data.copy(
+            share = if (ownOk) data.share else data.share.copy(mailbox = null),
+            autoUpdates = if (ownOk) data.autoUpdates else data.autoUpdates.copy(send = false),
+            mailboxes = friends,
+            retiredMailboxes = retired,
+        )
+    }
+
     // ---- Sending ------------------------------------------------------------------------------------------------
 
     /** Sending needs my share identity (id and name), as any share does. */
@@ -147,9 +177,66 @@ object AutoUpdate {
     fun setReceive(data: StoredData, on: Boolean): StoredData =
         if (data.autoUpdates.receive == on) data else data.copy(autoUpdates = data.autoUpdates.copy(receive = on))
 
-    /** A retired mailbox was deleted on the server (or was already gone). */
+    /** A retired mailbox was deleted on the server (or was already gone): remembered without its token. */
     fun retiredDone(data: StoredData, id: String): StoredData =
-        data.copy(retiredMailboxes = data.retiredMailboxes.filterNot { it.id == id })
+        data.copy(retiredMailboxes = capped(data.retiredMailboxes.map { if (it.id == id) RetiredMailbox(id, "", done = true) else it }))
+
+    /** Retired mailboxes still to delete on the server (not the one in use, should an old state have put it back). */
+    fun toDelete(data: StoredData): List<RetiredMailbox> =
+        data.retiredMailboxes.filter { !it.done && it.id != data.share.mailbox?.id }
+
+    /**
+     * The server says my mailbox [id] was deleted (410: turned off or reset on another device with the same keys, or
+     * from an older copy of this one): sending goes off and the mailbox is remembered as deleted; turning sending on
+     * again makes a new one. Pair with [uploadGone].
+     */
+    fun mailboxDeleted(data: StoredData, id: String): StoredData {
+        val mine = data.share.mailbox?.takeIf { it.id == id }
+        val retired = capped(data.retiredMailboxes.filterNot { it.id == id } + RetiredMailbox(id, "", done = true))
+        return if (mine == null) data.copy(retiredMailboxes = retired)
+        else data.copy(share = data.share.copy(mailbox = null), autoUpdates = data.autoUpdates.copy(send = false), retiredMailboxes = retired)
+    }
+
+    fun uploadGone(state: SyncState): SyncState = state.copy(uploadFailures = 0, uploadFailedAt = null, sendStopped = true)
+
+    /**
+     * [next] (a restored backup, or the earlier state an undo puts back) with my mailboxes as this device has them:
+     * the mailbox in use here stays (a different one in [next] is retired), retired lists are merged (deleted wins),
+     * and a mailbox retired here is never taken over. Without one here, [next]'s is adopted (a new phone, a reinstall).
+     * So a reset or "off" holds whatever is restored, and no mailbox is left behind undeleted.
+     */
+    fun keepingMailboxes(current: StoredData, next: StoredData): StoredData {
+        val byId = LinkedHashMap<String, RetiredMailbox>()
+        for (r in current.retiredMailboxes + next.retiredMailboxes) {
+            val old = byId[r.id]
+            byId[r.id] = if (old == null) r else if (old.done || r.done) RetiredMailbox(r.id, "", done = true) else old
+        }
+        val mine = current.share.mailbox
+        val theirs = next.share.mailbox
+        return if (mine != null) {
+            if (theirs != null && theirs.id != mine.id && theirs.id !in byId) byId[theirs.id] = RetiredMailbox(theirs.id, theirs.token)
+            next.copy(
+                share = next.share.copy(mailbox = mine),
+                autoUpdates = next.autoUpdates.copy(send = current.autoUpdates.send),
+                retiredMailboxes = capped(byId.values.toList()),
+            )
+        } else {
+            val retiredHere = theirs != null && theirs.id in byId
+            next.copy(
+                share = if (retiredHere) next.share.copy(mailbox = null) else next.share,
+                autoUpdates = if (retiredHere) next.autoUpdates.copy(send = false) else next.autoUpdates,
+                retiredMailboxes = capped(byId.values.toList()),
+            )
+        }
+    }
+
+    /** At most [MAX_DONE_RETIRED] deleted ones (the newest); pending ones all stay. */
+    private fun capped(list: List<RetiredMailbox>): List<RetiredMailbox> {
+        val done = list.count { it.done }
+        if (done <= MAX_DONE_RETIRED) return list
+        var drop = done - MAX_DONE_RETIRED
+        return list.filter { r -> !(r.done && drop > 0).also { if (it) drop-- } }
+    }
 
     private fun newMailbox(token: ByteArray, id: ByteArray, key: ByteArray): OwnMailbox {
         require(token.size == MailboxRef.TOKEN_BYTES && id.size == MailboxRef.ID_BYTES && key.size == MailboxRef.KEY_BYTES) { "mailbox size" }
@@ -167,7 +254,34 @@ object AutoUpdate {
     /** [plan] (my share) with my mailbox, when sending is on and the mailbox is claimed; else unchanged. */
     fun forShare(data: StoredData, plan: SharedPlan): SharedPlan {
         val mailbox = data.share.mailbox?.takeIf { data.autoUpdates.send && it.claimed } ?: return plan
-        return plan.copy(mailbox = mailbox.ref())
+        val ref = mailbox.ref()
+        return plan.copy(mailbox = MailboxRef(ref.server, ref.id, ref.key, mailbox.seq))
+    }
+
+    /** What importing [shared] does to the automatic updates for that friend (the import dialog says it). */
+    enum class ImportEffect {
+        /** No mailbox before or after, or the same one. */
+        NONE,
+
+        /** The share brings a mailbox; there was none. */
+        SUBSCRIBES,
+
+        /** The friend had a mailbox and the share has none: their automatic updates end. */
+        ENDS,
+
+        /** The share brings another mailbox than the friend's: updates come from it from now on. */
+        NEW_SOURCE,
+    }
+
+    fun importEffect(data: StoredData, shared: SharedPlan): ImportEffect {
+        val old = data.mailboxes[shared.personId]
+        val ref = shared.mailbox
+        return when {
+            old == null -> if (ref == null) ImportEffect.NONE else ImportEffect.SUBSCRIBES
+            ref == null -> ImportEffect.ENDS
+            old.server == ref.server && old.id == ref.idText && old.key == Base64Url.encode(ref.key) -> ImportEffect.NONE
+            else -> ImportEffect.NEW_SOURCE
+        }
     }
 
     /** Whether shares can carry my mailbox now (sending on, first upload done): the share screens' switch shows then. */
@@ -226,7 +340,7 @@ object AutoUpdate {
         return data.copy(share = data.share.copy(mailbox = next))
     }
 
-    fun uploadSucceeded(state: SyncState): SyncState = state.copy(uploadFailures = 0, uploadFailedAt = null)
+    fun uploadSucceeded(state: SyncState): SyncState = state.copy(uploadFailures = 0, uploadFailedAt = null, sendStopped = false)
 
     fun uploadFailed(state: SyncState, nowMs: Long): SyncState =
         state.copy(uploadFailures = (state.uploadFailures + 1).coerceAtMost(20), uploadFailedAt = nowMs)
@@ -252,7 +366,7 @@ object AutoUpdate {
             val m = data.mailboxes[person.id]?.takeIf { it.server == MailboxRef.SERVER } ?: return@mapNotNull null
             val check = state.checks[m.id] ?: MailboxCheck()
             val wanted = force || (!check.gone && nowMs - check.lastCheck >= CHECK_EVERY_MS)
-            if (wanted) Due(person.id, m.id, check.etag.takeIf { !m.reapply && check.etagSeq == m.lastSeq }) else null
+            if (wanted) Due(person.id, m.id, check.etag.takeIf { check.etagSeq == m.lastSeq }) else null
         }
     }
 
@@ -301,7 +415,7 @@ object AutoUpdate {
     /**
      * A 200 for [personId]'s mailbox [id]: [payload] is what decrypted and unpadded (null: it didn't), [seq] the blob's.
      * Applied like a share of theirs ([StoreOps.importFriend]: my name for them, colors, favorite, order, rhythms and
-     * hiding stay), only when [seq] is newer than the last one and the plan is theirs.
+     * hiding stay), only when [seq] is newer than the plan shown and the plan is theirs.
      */
     fun received(data: StoredData, state: SyncState, personId: String, id: String, seq: Long, payload: ByteArray?, etag: String?, nowMs: Long): Received {
         val m = data.mailboxes[personId]?.takeIf { it.id == id } ?: return Received(data, state, Outcome.UNCHANGED)
@@ -310,12 +424,13 @@ object AutoUpdate {
         }
         if (payload == null) return Received(data, record(true), Outcome.BROKEN)
         // STALE: the ETag of an older blob than mine would only skip that one again; the next newer blob has another.
-        if (seq < m.lastSeq || (seq == m.lastSeq && !m.reapply)) return Received(data, record(false), Outcome.STALE)
+        if (seq <= m.lastSeq) return Received(data, record(false), Outcome.STALE)
         val plan = (ShareCodec.decode(payload) as? ShareResult.Ok)?.plan
         if (plan == null || plan.personId != personId || plan.mailbox != null) return Received(data, record(true), Outcome.BROKEN)
         val imported = StoreOps.importFriend(data, plan, Instant.ofEpochMilli(nowMs)) as? StoreOps.FriendResult.Imported
             ?: return Received(data, record(true), Outcome.BROKEN)
-        val next = imported.data.copy(mailboxes = imported.data.mailboxes + (personId to m.copy(lastSeq = seq, reapply = false)))
+        // The blob's plan has no mailbox (importFriend would end the subscription): the mailbox stays, now at [seq].
+        val next = imported.data.copy(mailboxes = imported.data.mailboxes + (personId to m.copy(lastSeq = seq)))
         val changed = comparable(data, personId) != comparable(next, personId)
         return Received(next, record(false, etagSeq = seq), if (changed) Outcome.UPDATED else Outcome.UNCHANGED)
     }

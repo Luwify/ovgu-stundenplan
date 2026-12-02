@@ -41,9 +41,10 @@ object StoreOps {
     }
 
     /**
-     * A friend's share: added, or replacing that person's plan (keeping my local settings, name and favorite). A share
-     * with a mailbox subscribes to it (the same mailbox keeps its last seq); one without keeps the subscription. Either
-     * way the mailbox's current plan is applied again at the next check ([FriendMailbox.reapply]): it is the newest.
+     * A friend's share: added, or replacing that person's plan (keeping my local settings, name and favorite). The share
+     * decides the automatic updates for them ([de.luwify.stundenplanmd.core.sync.AutoUpdate.importEffect], which the
+     * dialog shows): with a mailbox, that one, at the seq the share carries (only newer blobs are applied); without,
+     * none. A share isn't authenticated: a subscription that a forged share set up ends with the next real share.
      */
     fun importFriend(current: StoredData, shared: SharedPlan, now: Instant): FriendResult {
         if (shared.personId == current.share.id || shared.personId == StoredData.ME) return FriendResult.Own
@@ -65,15 +66,15 @@ object StoreOps {
         val ref = shared.mailbox
         val old0 = current.mailboxes[shared.personId]
         val mailbox = when {
-            ref == null -> old0?.copy(reapply = true)
-            old0 != null && old0.server == ref.server && old0.id == ref.idText && old0.key == Base64Url.encode(ref.key) -> old0.copy(reapply = true)
-            else -> FriendMailbox(ref.server, ref.idText, Base64Url.encode(ref.key))
+            ref == null -> null
+            old0 != null && old0.server == ref.server && old0.id == ref.idText && old0.key == Base64Url.encode(ref.key) -> old0.copy(lastSeq = ref.seq)
+            else -> FriendMailbox(ref.server, ref.idText, Base64Url.encode(ref.key), lastSeq = ref.seq)
         }
         val next = current.copy(
             people = if (old == null) current.people + person else current.people.map { if (it.id == person.id) person else it },
             plans = current.plans.filterNot { it.personId == shared.personId } + plan,
             friendSettings = if (local == null) current.friendSettings else current.friendSettings + (shared.personId to Subjects.carryOver(local, shared.events)),
-            mailboxes = if (mailbox == null) current.mailboxes else current.mailboxes + (shared.personId to mailbox),
+            mailboxes = if (mailbox == null) current.mailboxes - shared.personId else current.mailboxes + (shared.personId to mailbox),
         )
         return FriendResult.Imported(next, person, replaced = old != null)
     }

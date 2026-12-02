@@ -85,7 +85,9 @@
   screen of my plan (re-encodes the code) and in `ShareFileDialog` before a file share; never for forwarded plans.
   A share with updates first flushes a pending upload (at most 3 s).
 - `FriendConfirmDialog`: a share with a mailbox while receiving is off offers "Automatische Updates empfangen"
-  (unticked); with receiving on it says the plan updates itself. `FriendDialog`: status (`AutoUpdate.status`: off hint,
+  (unticked); with receiving on it says the plan updates itself. For a friend with updates it warns when they end
+  (a share without a mailbox) or come from another mailbox (`AutoUpdate.importEffect`). The settings page says when
+  the server deleted my mailbox (`sendStopped`). `FriendDialog`: status (`AutoUpdate.status`: off hint,
   not fetched yet, "Automatisch aktualisiert vor …", gone, unreadable), "Zuletzt geprüft vor …", "Jetzt prüfen";
   without a mailbox the old update-by-hand hint. `agoText` (Format.kt): "vor n Minuten/Stunden/Tagen", per minute.
 

@@ -43,6 +43,9 @@ class MailboxHttp(private val server: MailboxServer, versionName: String) : Mail
         /** Rate limit or server trouble (429, 5xx): try again later. */
         BUSY,
 
+        /** 410: the mailbox was deleted (it is never written again). */
+        GONE,
+
         /** No answer. */
         OFFLINE,
     }
@@ -95,6 +98,7 @@ class MailboxHttp(private val server: MailboxServer, versionName: String) : Mail
             when (val code = c.responseCode) {
                 204, 200 -> Write.OK
                 429 -> Write.BUSY
+                410 -> Write.GONE
                 in 500..599 -> Write.BUSY
                 in 400..499 -> Write.REJECTED
                 else -> if (code in 300..399) Write.REJECTED else Write.BUSY

@@ -109,7 +109,7 @@ class WebCore(stateJson: String?) {
     private fun load(text: String?): StoredData {
         if (text.isNullOrBlank()) return StoredData()
         return try {
-            json.decodeFromJsonElement(StoredData.serializer(), Migrations.migrate(json.parseToJsonElement(text).jsonObject))
+            AutoUpdate.sanitized(json.decodeFromJsonElement(StoredData.serializer(), Migrations.migrate(json.parseToJsonElement(text).jsonObject)))
         } catch (e: MigrationException) {
             rejected = text; StoredData()
         } catch (e: Exception) {
@@ -693,6 +693,12 @@ class WebCore(stateJson: String?) {
                 "known" to (data.person(p.personId) != null), "own" to (p.personId == data.share.id),
                 // A share with automatic updates (from the app's server): "offer" = receiving is off, "on" = it is on.
                 "updates" to if (p.mailbox?.server != MailboxRef.SERVER) null else if (data.autoUpdates.receive) "on" else "offer",
+                // What the import does to their automatic updates: "ends", "newSource" (the dialog warns) or null.
+                "updatesChange" to when (AutoUpdate.importEffect(data, p)) {
+                    AutoUpdate.ImportEffect.ENDS -> "ends"
+                    AutoUpdate.ImportEffect.NEW_SOURCE -> "newSource"
+                    else -> null
+                },
             ).toString()
         }
         else -> error(r)
@@ -777,7 +783,7 @@ class WebCore(stateJson: String?) {
         return obj(
             "send" to data.autoUpdates.send, "receive" to data.autoUpdates.receive, "canSend" to AutoUpdate.canSend(data),
             "claimed" to (m?.claimed == true), "uploadedAt" to m?.uploadedAt?.toDouble(),
-            "uploadFailures" to sync(syncJson).uploadFailures,
+            "uploadFailures" to sync(syncJson).uploadFailures, "stopped" to sync(syncJson).sendStopped,
             "friendsWithUpdates" to data.people.count { !it.isMe && data.mailboxes[it.id]?.server == MailboxRef.SERVER },
         ).toString()
     }
@@ -819,7 +825,8 @@ class WebCore(stateJson: String?) {
     }
 
     /**
-     * The server's answer to [upload]: "ok", "busy", "rejected" or "offline". Returns {sync, retryMs}: the new SyncState
+     * The server's answer to [upload]: "ok", "busy", "rejected", "gone" (410: the mailbox was deleted, sending goes off)
+     * or "offline". Returns {sync, retryMs}: the new SyncState
      * JSON and when to try again (-1 = not before the next change or start).
      */
     fun uploadResult(syncJson: String?, upload: PreparedUpload, result: String, nowMs: Double): String {
@@ -831,6 +838,10 @@ class WebCore(stateJson: String?) {
                 obj("sync" to syncText(AutoUpdate.uploadSucceeded(state)), "retryMs" to -1).toString()
             }
             "offline" -> obj("sync" to syncText(state), "retryMs" to -1).toString()
+            "gone" -> {
+                set(AutoUpdate.mailboxDeleted(data, upload.id))
+                obj("sync" to syncText(AutoUpdate.uploadGone(state)), "retryMs" to -1).toString()
+            }
             else -> {
                 val next = AutoUpdate.uploadFailed(state, nowMs.toLong())
                 obj("sync" to syncText(next), "retryMs" to AutoUpdate.backoff(next.uploadFailures).toDouble()).toString()
@@ -838,10 +849,17 @@ class WebCore(stateJson: String?) {
         }
     }
 
-    /** [{id, token}] of mailboxes to delete on the server (turned off, replaced); one in use again is just dropped. */
-    fun retired(): String {
-        data.retiredMailboxes.filter { it.id == data.share.mailbox?.id }.forEach { set(AutoUpdate.retiredDone(data, it.id)) }
-        return JsonArray(data.retiredMailboxes.map { obj("id" to it.id, "token" to it.token) }).toString()
+    /** [{id, token}] of mailboxes to delete on the server (turned off, replaced; [AutoUpdate.toDelete]). */
+    fun retired(): String = JsonArray(AutoUpdate.toDelete(data).map { obj("id" to it.id, "token" to it.token) }).toString()
+
+    /**
+     * [stateJson] (an undo's earlier state) as it may be put back: my mailboxes stay as they are now
+     * ([AutoUpdate.keepingMailboxes]). Returns the state JSON for a new WebCore.
+     */
+    fun keepingMailboxes(stateJson: String): String {
+        val earlier = WebCore(stateJson)
+        if (earlier.rejected != null) return stateJson
+        return json.encodeToString(StoredData.serializer(), AutoUpdate.keepingMailboxes(data, earlier.data))
     }
 
     /** A retired mailbox is deleted (or the server refused for good). */
@@ -900,7 +918,8 @@ class WebCore(stateJson: String?) {
     fun restore(text: String): String = when (val r = BackupFormat.decode(text)) {
         is BackupFileResult.Ok -> {
             val b = r.backup
-            set(b.data)
+            // A restore never brings back a mailbox this browser retired, nor drops the one in use.
+            set(AutoUpdate.keepingMailboxes(data, b.data))
             val extras = buildJsonObject {
                 b.theme?.let { put("theme", json.encodeToJsonElement(ThemeBackup.serializer(), it)) }
                 b.language?.let { put("language", it) }

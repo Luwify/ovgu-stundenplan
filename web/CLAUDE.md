@@ -52,6 +52,8 @@ working here). Not here: the APK updater (the service worker is the updater), th
   the object is still the same before storing what a decrypt gave. Requests: `cache: 'no-store'`, `credentials:
   'omit'`, `redirect: 'error'`, no referrer, GET as a simple CORS request (ETag in the query, no preflight). Triggers:
   10 s after a commit (`Model.onCommit`), page visible (send, then check), page hidden (send now, `keepalive`).
+  Response bodies are read with a 64 KiB cap; a PUT answered 410 turns sending off (`gone`). Undo
+  (`Model.restoreSnapshot`) and backup restore keep this browser's mailbox (`keepingMailboxes`).
 - Server: `MAILBOX_URL` at build time (default the Worker; bare https origin, or http://127.0.0.1/localhost), compiled
   in as `__MAILBOX_ORIGIN__` and added to the CSP's `connect-src` by vite.config.ts. Nothing else is contacted
   (CSP `default-src 'self'`), no tracking; with both switches off no request at all. The Worker's `ALLOWED_ORIGINS`

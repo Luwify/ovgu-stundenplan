@@ -223,7 +223,8 @@ data class PendingIcs(
 /** A friend's plan read from a file or QR code, waiting for the user's confirmation. */
 /**
  * A share waiting for confirmation. [offerReceive]: it carries a mailbox while receiving is off (the dialog offers to turn
- * it on); [updating]: it carries one and receiving is on (it will update itself).
+ * it on); [updating]: it carries one and receiving is on (it will update itself); [effect]: what it does to the friend's
+ * automatic updates (the dialog warns when they end or come from another mailbox than before).
  */
 data class PendingFriend(
     val plan: SharedPlan,
@@ -231,6 +232,7 @@ data class PendingFriend(
     val existingPlan: Plan?,
     val offerReceive: Boolean = false,
     val updating: Boolean = false,
+    val effect: AutoUpdate.ImportEffect = AutoUpdate.ImportEffect.NONE,
 )
 
 /** The automatic updates as the settings page shows them. */
@@ -247,6 +249,8 @@ data class AutoUpdatesUi(
     val uploadFailures: Int,
     /** Friends whose plans can update themselves. */
     val friendsWithUpdates: Int,
+    /** The server deleted my mailbox meanwhile (410): sending went off by itself. */
+    val stopped: Boolean = false,
 )
 
 /** Everything a backup import replaces, kept for undo. */
@@ -612,6 +616,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     result.plan, data.person(result.plan.personId), data.planOf(result.plan.personId),
                     offerReceive = ours && !data.autoUpdates.receive,
                     updating = ours && data.autoUpdates.receive,
+                    effect = AutoUpdate.importEffect(data, result.plan),
                 )
             }
             ShareResult.TooNew -> _messages.send(UiMessage.ShareTooNew)
@@ -654,6 +659,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             uploadedAt = m?.uploadedAt,
             uploadFailures = state.uploadFailures,
             friendsWithUpdates = data.people.count { !it.isMe && data.mailboxes[it.id]?.server == MailboxRef.SERVER },
+            stopped = state.sendStopped,
         )
     }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
 

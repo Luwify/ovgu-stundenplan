@@ -37,7 +37,7 @@ export function AutoUpdatesPage(props: { model: Model; onName: () => void; onClo
   const run = (f: () => Promise<void>) => { setBusy(true); void f().finally(() => setBusy(false)) }
 
   const status = !info.send
-    ? (info.canSend ? null : t('auto_send_needs_name'))
+    ? (!info.canSend ? t('auto_send_needs_name') : info.stopped ? t('auto_send_stopped') : null)
     : info.uploadFailures > 0 ? t('auto_send_failing')
     : !info.claimed ? t('auto_send_pending')
     : info.uploadedAt != null ? t('auto_send_uploaded', ago(info.uploadedAt))

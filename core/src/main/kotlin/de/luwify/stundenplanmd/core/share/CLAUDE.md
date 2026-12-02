@@ -30,7 +30,8 @@
   magic `SPMD`, which it also starts with). Real plan: format 4 ~2,630 chars (v4 payload ~1.75 KB), file ~1.9 KB.
   Decoder rejects newer versions and caps sizes (256 KB inflated, event and string limits).
 - **Format 6 (a share with a mailbox, `SharedPlan.mailbox`):** the format-4 container with a mailbox section at the end
-  of the body (server byte, 32-byte id, 32-byte key), for QR and file (`file` = `SPMD` + the v6 payload). Written only
+  of the body (server byte, 32-byte id, 32-byte key, the sender's last upload seq as u64 big-endian: the receiver
+  starts at it, so a server can't serve an older blob), for QR and file (`file` = `SPMD` + the v6 payload). Written only
   for my own shares while sending is on, the mailbox is claimed and the share is "mit automatischen Updates"
   (`AutoUpdate.forShare`); never by `Forwarding`, never inside a mailbox blob. Older apps say "newer version". 5 stays
   the frame tag: handed to `decode` it is `TooNew`, as always.

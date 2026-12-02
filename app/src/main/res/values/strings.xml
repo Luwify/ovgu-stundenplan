@@ -456,6 +456,8 @@
     <string name="share_with_updates_hint">The recipient\'s copy follows your changes. Off: a fixed copy (e.g. for a group, or an older app version).</string>
     <string name="share_file_title">Share plan as a file</string>
     <string name="share_file_send">Share</string>
+    <string name="friend_confirm_updates_end">This share has no automatic updates. Automatic updates for %1$s end with it.</string>
+    <string name="friend_confirm_updates_source">This share brings a different access for automatic updates than before. Updates for %1$s then come only through it. Accept it only if it really comes from %1$s.</string>
     <string name="friend_confirm_updating">This plan updates itself automatically.</string>
     <string name="friend_confirm_receive">Receive automatic updates</string>
     <string name="friend_confirm_receive_hint">This plan can update itself. Turns on “Fetch friends\' plans automatically” for all friends (you can turn it off in the settings).</string>
@@ -477,6 +479,7 @@
     <string name="auto_send">Update my plan automatically</string>
     <string name="auto_send_hint">Uploads your plan, encrypted, after each change. New shares (QR code, file) then carry the key for it.</string>
     <string name="auto_send_needs_name">Set your name for sharing first.</string>
+    <string name="auto_send_stopped">Sending stopped: your mailbox was deleted on the server, for example because access was reset or sending was turned off on another device with the same backup. Turn it on to start a new mailbox, then share your plan again.</string>
     <string name="auto_send_failing">The last upload didn\'t go through; the app keeps trying.</string>
     <string name="auto_send_pending">Waiting for the first upload (needs an internet connection). Until then, shares carry no updates.</string>
     <string name="auto_send_uploaded">Last uploaded %1$s</string>

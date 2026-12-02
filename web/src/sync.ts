@@ -109,13 +109,13 @@ export class AutoSync {
       // Applied to the current state (an undo may have replaced it; WebCore ignores a mailbox replaced meanwhile).
       const r = this.model.core.uploadResult(this.sync, up, answer)
       await this.setSync(r.sync)
-      if (answer === 'ok') await this.commitQuietly()
+      if (answer === 'ok' || answer === 'gone') await this.commitQuietly()
       if (r.retryMs > 0) this.schedule(r.retryMs)
     }
     for (const box of this.model.core.retired()) {
       const answer = await this.write('DELETE', box.id, box.token, null, keepalive)
-      // "rejected": the token doesn't fit; retrying would never help.
-      if (answer === 'ok' || answer === 'rejected') {
+      // "rejected": the token doesn't fit; retrying would never help. "gone": already deleted.
+      if (answer === 'ok' || answer === 'rejected' || answer === 'gone') {
         this.model.core.retiredDone(box.id)
         await this.commitQuietly()
       }
@@ -146,6 +146,7 @@ export class AutoSync {
         keepalive,
       })
       if (res.status === 204 || res.status === 200) return 'ok'
+      if (res.status === 410) return 'gone'
       if (res.status === 429 || res.status >= 500) return 'busy'
       return 'rejected'
     } catch {
@@ -202,14 +203,36 @@ export class AutoSync {
       if (res.status === 304) return { kind: 'notModified' }
       if (res.status === 404) return { kind: 'missing' }
       if (res.status !== 200) return { kind: 'failed', busy: true }
-      const buf = await res.arrayBuffer()
-      if (buf.byteLength > MAX_BLOB) return { kind: 'failed', busy: true }
+      const bytes = await readCapped(res, MAX_BLOB)
+      if (!bytes) return { kind: 'failed', busy: true }
       const tag = res.headers.get('ETag')?.replace(/^W\//, '').replace(/^"|"$/g, '') ?? null
-      return { kind: 'blob', bytes: new Uint8Array(buf), etag: tag && ETAG.test(tag) ? tag : null }
+      return { kind: 'blob', bytes, etag: tag && ETAG.test(tag) ? tag : null }
     } catch {
       return { kind: 'failed', busy: false }
     }
   }
+}
+
+/** The body, or null past [max] bytes: stops reading there (a hostile server can't make the page buffer more). */
+async function readCapped(res: Response, max: number): Promise<Uint8Array | null> {
+  const length = Number(res.headers.get('Content-Length') ?? 0)
+  if (length > max) { void res.body?.cancel(); return null }
+  // No stream (an empty body): nothing to cap.
+  if (!res.body) return new Uint8Array(await res.arrayBuffer())
+  const reader = res.body.getReader()
+  const parts: Uint8Array[] = []
+  let size = 0
+  for (;;) {
+    const { done, value } = await reader.read()
+    if (done) break
+    size += value.byteLength
+    if (size > max) { void reader.cancel(); return null }
+    parts.push(value)
+  }
+  const out = new Uint8Array(size)
+  let at = 0
+  for (const p of parts) { out.set(p, at); at += p.byteLength }
+  return out
 }
 
 declare global {

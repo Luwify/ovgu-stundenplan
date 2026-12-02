@@ -3,6 +3,7 @@ package de.luwify.stundenplanmd.data
 import de.luwify.stundenplanmd.core.store.StoredData
 import de.luwify.stundenplanmd.core.store.Migrations
 import de.luwify.stundenplanmd.core.store.MigrationException
+import de.luwify.stundenplanmd.core.sync.AutoUpdate
 
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -74,7 +75,7 @@ class PlanStore(
         return try {
             val obj = json.parseToJsonElement(bytes.decodeToString()) as? JsonObject ?: throw MigrationException("not a JSON object")
             val version = Migrations.versionOf(obj)
-            val data = json.decodeFromJsonElement(StoredData.serializer(), Migrations.migrate(obj, current, steps))
+            val data = AutoUpdate.sanitized(json.decodeFromJsonElement(StoredData.serializer(), Migrations.migrate(obj, current, steps)))
             if (version == current) {
                 StoreRead.Ok(data)
             } else {

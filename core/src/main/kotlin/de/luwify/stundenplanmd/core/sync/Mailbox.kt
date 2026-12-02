@@ -9,27 +9,34 @@ import kotlin.io.encoding.Base64
 /**
  * A mailbox as a share carries it: [server] (1 = the server the app is built with; unknown ones are imported but never
  * contacted, so a share can't send an app to another host), [id] = SHA-256 of the owner's write token (what the server
- * stores the blob under), [key] = the AES-256 key of the blobs. The write token itself never leaves the owner's device.
+ * stores the blob under), [key] = the AES-256 key of the blobs, [seq] = the sender's last upload when the share was made
+ * (the plan in the share is at least that new, so the receiver never applies an older blob; 0 in the refs the app
+ * builds for its own crypto calls). The write token is not in shares: only the owner's devices (and backups) hold it,
+ * and the server sees it as the Bearer of the owner's writes (it stores only its hash, the id).
  */
-class MailboxRef(val server: Int, id: ByteArray, key: ByteArray) {
+class MailboxRef(val server: Int, id: ByteArray, key: ByteArray, val seq: Long = 0) {
     val id: ByteArray = id.copyOf()
     val key: ByteArray = key.copyOf()
 
     init {
         require(server in 0..255) { "mailbox server" }
         require(id.size == ID_BYTES && key.size == KEY_BYTES) { "mailbox size" }
+        require(seq >= 0) { "mailbox seq" }
     }
 
     /** The mailbox id as the server's URL path has it. */
     val idText: String get() = Base64Url.encode(id)
 
     override fun equals(other: Any?): Boolean =
-        other is MailboxRef && other.server == server && other.id.contentEquals(id) && other.key.contentEquals(key)
+        other is MailboxRef && other.server == server && other.id.contentEquals(id) && other.key.contentEquals(key) && other.seq == seq
 
-    override fun hashCode(): Int = 31 * (31 * server + id.contentHashCode()) + key.contentHashCode()
+    override fun hashCode(): Int = 31 * (31 * (31 * server + id.contentHashCode()) + key.contentHashCode()) + seq.hashCode()
+
+    /** The same mailbox (server, id, key), whatever [seq]. */
+    fun sameMailbox(other: MailboxRef): Boolean = other.server == server && other.id.contentEquals(id) && other.key.contentEquals(key)
 
     /** Never prints the key. */
-    override fun toString(): String = "MailboxRef(server=$server, id=$idText)"
+    override fun toString(): String = "MailboxRef(server=$server, id=$idText, seq=$seq)"
 
     companion object {
         /** The server the app is built with (worker/, its URL is a build setting). */

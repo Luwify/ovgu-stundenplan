@@ -74,7 +74,8 @@ export class Model {
   }
 
   restoreSnapshot(s: Snapshot) {
-    this.core = new Core(s.state)
+    // My mailboxes stay as they are now: an undo never revives a retired one or drops the one in use.
+    this.core = new Core(this.core.keepingMailboxes(s.state))
     void this.commit({ ics: s.ics, extras: s.extras })
   }
 

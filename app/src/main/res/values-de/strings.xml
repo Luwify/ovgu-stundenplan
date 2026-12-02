@@ -450,6 +450,8 @@
     <string name="share_with_updates_hint">Die Kopie des Empfängers folgt deinen Änderungen. Aus: eine feste Kopie (z. B. für eine Gruppe oder eine ältere App-Version).</string>
     <string name="share_file_title">Plan als Datei teilen</string>
     <string name="share_file_send">Teilen</string>
+    <string name="friend_confirm_updates_end">Diese Freigabe enthält keine automatischen Updates. Die automatischen Updates für %1$s enden damit.</string>
+    <string name="friend_confirm_updates_source">Diese Freigabe bringt einen anderen Zugang für automatische Updates mit als bisher. Updates für %1$s kommen danach nur noch über diesen. Nimm sie nur an, wenn sie wirklich von %1$s ist.</string>
     <string name="friend_confirm_updating">Dieser Plan aktualisiert sich automatisch.</string>
     <string name="friend_confirm_receive">Automatische Updates empfangen</string>
     <string name="friend_confirm_receive_hint">Dieser Plan kann sich selbst aktualisieren. Schaltet „Pläne von Freunden automatisch abrufen“ für alle Freunde ein (in den Einstellungen abschaltbar).</string>
@@ -471,6 +473,7 @@
     <string name="auto_send">Meinen Plan automatisch aktualisieren</string>
     <string name="auto_send_hint">Lädt deinen Plan nach jeder Änderung verschlüsselt hoch. Neue Freigaben (QR-Code, Datei) enthalten dann den Schlüssel dazu.</string>
     <string name="auto_send_needs_name">Lege zuerst deinen Namen fürs Teilen fest.</string>
+    <string name="auto_send_stopped">Senden beendet: Dein Postfach wurde auf dem Server gelöscht, zum Beispiel weil der Zugang auf einem anderen Gerät mit derselben Sicherung zurückgesetzt oder das Senden dort abgeschaltet wurde. Schalte es ein, um ein neues Postfach anzulegen, und teile deinen Plan dann neu.</string>
     <string name="auto_send_failing">Der letzte Upload hat nicht geklappt; die App versucht es weiter.</string>
     <string name="auto_send_pending">Wartet auf den ersten Upload (Internetverbindung nötig). Bis dahin enthalten Freigaben keine Updates.</string>
     <string name="auto_send_uploaded">Zuletzt hochgeladen %1$s</string>

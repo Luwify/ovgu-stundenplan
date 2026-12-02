@@ -85,6 +85,7 @@ fun AutoUpdatesScreen(
                         }
                         val status = when {
                             !ui.send && !ui.canSend -> stringResource(R.string.auto_send_needs_name)
+                            !ui.send && ui.stopped -> stringResource(R.string.auto_send_stopped)
                             !ui.send -> null
                             ui.uploadFailures > 0 -> stringResource(R.string.auto_send_failing)
                             !ui.claimed -> stringResource(R.string.auto_send_pending)

@@ -22,6 +22,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import de.luwify.stundenplanmd.R
+import de.luwify.stundenplanmd.core.sync.AutoUpdate
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
@@ -50,6 +51,17 @@ fun FriendConfirmDialog(pending: PendingFriend, onConfirm: (receive: Boolean) ->
         if (!plan.complete) {
             append("\n\n")
             append(stringResource(R.string.friend_confirm_qr_notes))
+        }
+        when (pending.effect) {
+            AutoUpdate.ImportEffect.ENDS -> {
+                append("\n\n")
+                append(stringResource(R.string.friend_confirm_updates_end, name))
+            }
+            AutoUpdate.ImportEffect.NEW_SOURCE -> {
+                append("\n\n")
+                append(stringResource(R.string.friend_confirm_updates_source, name))
+            }
+            AutoUpdate.ImportEffect.NONE, AutoUpdate.ImportEffect.SUBSCRIBES -> Unit
         }
         if (pending.updating) {
             append("\n\n")

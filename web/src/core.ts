@@ -243,7 +243,7 @@ export interface Week {
 
 export type ShareError = { error: 'notAShare' | 'tooNew' | 'broken' | 'own'; reason?: string }
 /** [updates]: the share carries a mailbox of the app's server: "offer" while receiving is off, "on" when it is on. */
-export type SharePeek = { name: string; planDate: string; exportedOn: string; events: number; known: boolean; own: boolean; updates: 'on' | 'offer' | null } | ShareError
+export type SharePeek = { name: string; planDate: string; exportedOn: string; events: number; known: boolean; own: boolean; updates: 'on' | 'offer' | null; updatesChange: 'ends' | 'newSource' | null } | ShareError
 
 /** The automatic updates as the settings page shows them. */
 export interface AutoUpdatesInfo {
@@ -254,12 +254,14 @@ export interface AutoUpdatesInfo {
   uploadedAt: number | null
   uploadFailures: number
   friendsWithUpdates: number
+  /** The server deleted my mailbox meanwhile (410): sending went off by itself. */
+  stopped: boolean
 }
 
 export type UpdateKind = 'NONE' | 'OFF' | 'WAITING' | 'OK' | 'GONE' | 'BROKEN'
 export interface UpdateStatus { kind: UpdateKind; updatedAt: number | null; lastCheck: number | null }
 export interface DueCheck { personId: string; id: string; etag: string | null }
-export type UploadAnswer = 'ok' | 'busy' | 'rejected' | 'offline'
+export type UploadAnswer = 'ok' | 'busy' | 'rejected' | 'gone' | 'offline'
 export type Upload = core.PreparedUpload
 export type ShareImport = { ok: true; id: string; name: string; replaced: boolean } | ShareError
 export type IcsImport = { ok: true; events: number; dropped: number } | { error: 'notCalendar' | 'noEvents' }
@@ -400,6 +402,11 @@ export class Core {
 
   retiredDone(id: string) {
     this.c.retiredDone(id)
+  }
+
+  /** An undo's earlier state with my mailboxes as they are now (never revives a retired one). */
+  keepingMailboxes(state: string): string {
+    return this.c.keepingMailboxes(state)
   }
 
   dueChecks(sync: string | null, force: boolean, only: string | null, now = Date.now()): DueCheck[] {

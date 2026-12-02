@@ -19,7 +19,8 @@ the Stundenplan). Works offline: the plan is stored on the device and appears in
 Two switches under Settings → Automatische Updates: one uploads your own plan after each change, the other fetches
 the plans of friends who share with automatic updates. Plans are encrypted on the device (AES-256-GCM, end to end)
 and stored as opaque blobs in a small mailbox server (a Cloudflare Worker with KV, code in `worker/`). The key travels
-only inside the QR code or share file, never to the server. The server sees that a mailbox exists, its padded size,
+only inside the QR code or share file (and your backups), never to the server. The write token that lets your
+device change your mailbox is not in shares; the server sees it with each upload and stores only its SHA-256 hash. The server sees that a mailbox exists, its padded size,
 when it changes, and the IP addresses and times of requests; it keeps no logs. With both switches off, the app
 contacts no server except for its own update check. Turning sending off deletes the mailbox; "Zugang zurücksetzen"
 replaces the key, so earlier shares stop getting updates.

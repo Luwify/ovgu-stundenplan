@@ -6,7 +6,9 @@ import de.luwify.stundenplanmd.core.sync.AutoUpdate
 import de.luwify.stundenplanmd.core.sync.SyncState
 import de.luwify.stundenplanmd.core.sync.jvm.MailboxCrypto
 import de.luwify.stundenplanmd.data.PlanRepository
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -39,7 +41,8 @@ class AutoSync(
     private val http: MailboxApi,
     private val now: () -> Long = System::currentTimeMillis,
 ) {
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    // Nothing here may take the app down: a failure ends that one step (the next foreground tries again).
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default + CoroutineExceptionHandler { _, _ -> })
     private val _state = MutableStateFlow(SyncState())
 
     /** Device-local: last checks, gone/broken mailboxes, upload back-off. */
@@ -66,7 +69,7 @@ class AutoSync(
             plans.load()
             ready.complete(Unit)
             plans.data.filterNotNull().distinctUntilChanged().collect { data ->
-                if (data.autoUpdates.send || data.retiredMailboxes.isNotEmpty()) schedule(AutoUpdate.DEBOUNCE_MS)
+                if (data.autoUpdates.send || AutoUpdate.toDelete(data).isNotEmpty()) schedule(AutoUpdate.DEBOUNCE_MS)
             }
         }
     }
@@ -124,8 +127,19 @@ class AutoSync(
     /** Uploads my share if it is due, then deletes retired mailboxes. One at a time (KV: one write per second per key). */
     suspend fun sendNow(force: Boolean = false) = sendLock.withLock {
         ready.await()
-        plans.data.value?.let { upload(it, force) }
+        plans.data.value?.let { guarded { upload(it, force) } }
         plans.data.value?.let { deleteRetired(it) }
+    }
+
+    /** Runs [step]; an unexpected error skips it instead of failing the caller (cancellation still propagates). */
+    private suspend fun guarded(step: suspend () -> Unit) {
+        try {
+            step()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // Skipped; nothing is recorded, so the next run tries it again.
+        }
     }
 
     private suspend fun upload(data: StoredData, force: Boolean) {
@@ -139,6 +153,11 @@ class AutoSync(
             }
             // Offline: no back-off; the next change, foreground or background tries again.
             MailboxHttp.Write.OFFLINE -> Unit
+            // Deleted (reset or turned off on another device with the same keys): sending goes off, the page says why.
+            MailboxHttp.Write.GONE -> {
+                plans.edit { AutoUpdate.mailboxDeleted(it, up.idText) }
+                updateState { AutoUpdate.uploadGone(it) }
+            }
             MailboxHttp.Write.BUSY, MailboxHttp.Write.REJECTED -> {
                 val next = updateState { AutoUpdate.uploadFailed(it, at) }
                 schedule(AutoUpdate.backoff(next.uploadFailures))
@@ -147,11 +166,10 @@ class AutoSync(
     }
 
     private suspend fun deleteRetired(data: StoredData) {
-        for (r in data.retiredMailboxes) {
-            // A mailbox in use again (e.g. an undone backup restore) is not deleted.
-            val done = data.share.mailbox?.id == r.id || when (http.delete(r.id, r.token)) {
+        for (r in AutoUpdate.toDelete(data)) guarded {
+            val done = when (http.delete(r.id, r.token)) {
                 // REJECTED: the token doesn't fit (can't happen for my own); retrying would never help.
-                MailboxHttp.Write.OK, MailboxHttp.Write.REJECTED -> true
+                MailboxHttp.Write.OK, MailboxHttp.Write.REJECTED, MailboxHttp.Write.GONE -> true
                 MailboxHttp.Write.BUSY, MailboxHttp.Write.OFFLINE -> false
             }
             if (done) plans.edit { AutoUpdate.retiredDone(it, r.id) }
@@ -168,8 +186,8 @@ class AutoSync(
         if (due.isEmpty()) return@withLock
         _checking.value = true
         try {
-            for (d in due) {
-                val ref = start.mailboxes[d.personId]?.takeIf { it.id == d.id }?.ref() ?: continue
+            for (d in due) guarded {
+                val ref = start.mailboxes[d.personId]?.takeIf { it.id == d.id }?.ref() ?: return@guarded
                 when (val r = http.fetch(d.id, d.etag)) {
                     is MailboxHttp.Fetch.Blob -> {
                         val opened = withContext(Dispatchers.Default) { MailboxCrypto.openBlob(ref.id, ref.key, r.bytes) }

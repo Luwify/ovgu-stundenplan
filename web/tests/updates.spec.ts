@@ -200,6 +200,24 @@ test.describe('automatic updates', () => {
     await expect.poll(() => gets()).toBe(before + 1)
     expect(server.log.at(-1)).toMatch(/\?etag=[A-Za-z0-9_-]+$/)
 
+    // A file of Alex's without updates: Sam's dialog says their automatic updates would end (Sam cancels).
+    if (await alex.locator('.drawer').isVisible()) await alex.keyboard.press('Escape')
+    await (await people(alex)).getByRole('button', { name: 'Teilen' }).click()
+    const ask2 = alex.getByRole('dialog', { name: 'Plan als Datei teilen' })
+    await ask2.getByRole('switch', { name: /Mit automatischen Updates/ }).click()
+    await ask2.getByRole('button', { name: 'Teilen' }).click()
+    await expect.poll(() => alex.evaluate(() => (window as unknown as { __shared: unknown[] }).__shared.length)).toBe(2)
+    const plain = Buffer.from(await alex.evaluate(() => (window as unknown as { __shared: { b64: string }[] }).__shared[1].b64), 'base64')
+    expect(plain[4]).toBeLessThan(6) // no mailbox: the lowest file version
+    const plainFile = join(tmpdir(), `alex-plain-${process.pid}-${info.project.name}.stundenplan`)
+    writeFileSync(plainFile, plain)
+    if (await alex.locator('.drawer').isVisible()) await alex.keyboard.press('Escape')
+    await (await people(sam)).getByRole('button', { name: /Hinzufügen/ }).click()
+    await pick(sam, () => sam.getByRole('button', { name: /Datei auswählen/ }).click(), plainFile)
+    await expect(sam.getByTestId('updates-change')).toContainText('enden damit')
+    await sam.getByRole('dialog').getByRole('button', { name: 'Abbrechen' }).click()
+    if (await sam.locator('.drawer').isVisible()) await sam.keyboard.press('Escape')
+
     // Alex turns sending off: the mailbox is deleted; Sam sees "nicht mehr verfügbar" after two misses an hour apart.
     auto = await openAutoUpdates(alex)
     await auto.getByRole('switch', { name: /Meinen Plan automatisch aktualisieren/ }).click()

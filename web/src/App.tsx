@@ -731,6 +731,8 @@ export function App({ model }: { model: Model }) {
         >
           <p>{t('friend_confirm_stand', dateShort(pending.peek.planDate))}</p>
           <p class="muted">{t('friend_shared_on', dateShort(pending.peek.exportedOn))}</p>
+          {pending.peek.updatesChange === 'ends' && <p data-testid="updates-change">{t('friend_confirm_updates_end', pending.peek.name)}</p>}
+          {pending.peek.updatesChange === 'newSource' && <p data-testid="updates-change">{t('friend_confirm_updates_source', pending.peek.name)}</p>}
           {pending.peek.updates === 'on' && <p>{t('friend_confirm_updating')}</p>}
           {pending.peek.updates === 'offer' && (
             <label class="check-row" data-testid="receive-updates">

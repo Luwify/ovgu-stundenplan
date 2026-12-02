@@ -10,7 +10,8 @@
 - Automatic updates (`data/sync/`, rules in `:core` `sync/AutoUpdate`): `AutoSync` (process-wide in `AppContainer`,
   started by `StundenplanApp`'s ProcessLifecycleOwner: ON_START = upload if due + check friends' mailboxes that are
   due, ON_STOP = upload now; any change of the stored data schedules an upload check after 10 s; failed uploads back
-  off and retry, offline doesn't count; `enableSending`/`disableSending`/`resetAccess`, retired mailboxes deleted
+  off and retry, offline doesn't count; 410 (the Worker's tombstone: deleted on another device) turns sending off
+  (`sendStopped`, the page says why); every step is guarded, so nothing takes the app down; `enableSending`/`disableSending`/`resetAccess`, retired mailboxes deleted
   under the same lock as uploads; received blobs are opened, then applied inside `PlanRepository.edit` against the
   current data), `MailboxHttp` (`MailboxApi`: HttpURLConnection, no redirects, no caches, User-Agent like the updater,
   blob read capped at 64 KiB), `SyncStore` (`files/sync.json` = `SyncState`, device-local: checks, ETags,
@@ -29,7 +30,8 @@
   8 -> 9 adds `autoUpdates` (both off), `mailboxes`, `retiredMailboxes` (`MyShare.mailbox` has a default);
   versions 4 and 5 are on a real device, never change their meaning) and `me.ics` (raw import). The mailbox keys,
   including my write token, are in `data.json` and so in backups (decided: a restore keeps updating; the settings page
-  warns that a backup holds them). Theme: DataStore `settings` (key `schema_version`).
+  warns that a backup holds them). `PlanRepository.replaceAll` (restore) and `restore` (undo) go through
+  `AutoUpdate.keepingMailboxes`: this device's mailbox stays, a retired one never comes back. Theme: DataStore `settings` (key `schema_version`).
   `data/PlanStore` does the I/O: atomic writes (tmp + fsync + rename, `AtomicFiles`), a leftover `data.json.bak` from
   the old AtomicFile scheme is restored, an unreadable or too-new `data.json` is renamed to `data.json.broken[.n]`
   (never overwritten; the app shows a snackbar), an older version is migrated step by step (`core/store/Migrations`:

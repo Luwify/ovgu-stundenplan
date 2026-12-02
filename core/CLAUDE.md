@@ -47,13 +47,18 @@
     (server byte, id = SHA-256(write token), key; never prints the key), `Base64Url` (canonical only),
     `MailboxEnvelope` (blob = "SPMB" | 1 | seq u64 | nonce 12 | AES-256-GCM(ct ‖ tag); aad = header + mailbox id;
     plaintext = u32 length + share payload (format 4, no mailbox) + zeros to 1 KiB; framing only, no crypto).
-    `AutoUpdate.kt`: stored types (`AutoUpdates` switches, `OwnMailbox` with the token, `FriendMailbox` with `lastSeq` /
-    `reapply`, `RetiredMailbox`), device-local `SyncState` (per mailbox id: lastCheck, etag, missing/gone, broken; upload
-    back-off), and the pure rules: enable/disable/reset, `upload` (my QR share, due when its fingerprint without the
+    `AutoUpdate.kt`: stored types (`AutoUpdates` switches, `OwnMailbox` with the token, `FriendMailbox` with `lastSeq`
+    = seq of the plan shown, `RetiredMailbox` (pending, then `done` without the token, the newest 20 kept)),
+    device-local `SyncState` (per mailbox id: lastCheck, etag + etagSeq, missing/gone, broken; upload back-off;
+    `sendStopped` after a 410), and the pure rules: `sanitized` (every decode of stored data and backups drops
+    malformed mailbox entries), enable/disable/reset, `mailboxDeleted` (410: sending off), `keepingMailboxes` (restore
+    and undo keep this device's mailbox, merge retired lists, never adopt a retired one), `toDelete`, `upload` (my QR share, due when its fingerprint without the
     export day changed or after 30 days; seq = max(now, last + 1)), `uploaded`, `forShare` (mailbox only once claimed),
     `due` (receive on, own server only, every 30 min, `force`), `notModified`/`missing` (gone after two 404s an hour
-    apart)/`failed`, `received` (only seq > lastSeq, or = with `reapply`; must decode to that friend's plan without a
-    mailbox; applied through `StoreOps.importFriend`), `status`.
+    apart)/`failed`, `received` (only seq > lastSeq; must decode to that friend's plan without a mailbox; applied
+    through `StoreOps.importFriend`), `status`, `importEffect` (the import dialog: SUBSCRIBES / ENDS / NEW_SOURCE).
+    The latest share imported by hand decides a friend's subscription (`StoreOps.importFriend`): with a mailbox that
+    one at the share's seq, without one none, so a forged share's mailbox ends with the friend's next real share.
     `MailboxServer` (the build's server: bare https origin, http only to 127.0.0.1/localhost; `url(id, etag)`).
     `sync/jvm/MailboxCrypto` (JVM only, excluded from JS): javax.crypto AES/GCM/NoPadding (128-bit tag), SHA-256,
     SecureRandom; `sealBlob`/`openBlob`. jsMain `sync/WebMailboxCrypto`: the same on WebCrypto (Promises).

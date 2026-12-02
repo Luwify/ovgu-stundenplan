@@ -57,7 +57,8 @@ class AutoUpdateTest {
     @Test
     fun aShareWithAMailboxIsVersion6AsQrAndFile() {
         val m = MailboxCrypto.newMailbox()
-        val ref = MailboxRef(MailboxRef.SERVER, m.id, m.key)
+        // The sender's last upload seq travels too (u64, the full range of a non-negative Long).
+        val ref = MailboxRef(MailboxRef.SERVER, m.id, m.key, Long.MAX_VALUE - 3)
         val plan = friendPlan(mailbox = ref)
         val qr = ShareCodec.qrPayload(plan)
         assertEquals(6, qr[0].toInt())
@@ -66,6 +67,7 @@ class AutoUpdateTest {
         for (r in listOf(ShareCodec.decode(qr), ShareCodec.parse(file), ShareCodec.parse(ShareCodec.qrText(plan)))) {
             val back = (r as ShareResult.Ok).plan
             assertEquals(ref, back.mailbox)
+            assertEquals(Long.MAX_VALUE - 3, back.mailbox!!.seq)
             assertEquals(read(plan.copy(mailbox = null)), back.copy(mailbox = null))
         }
         // Without a mailbox nothing changes: QR 4, file in the lowest version 1 to 3 (older apps read it).
@@ -83,6 +85,8 @@ class AutoUpdateTest {
         // Version 6 claimed over a body without the mailbox section: truncated.
         val v4 = ShareCodec.qrPayload(friendPlan())
         assertTrue(ShareCodec.decode(byteArrayOf(6) + v4.copyOfRange(1, v4.size)) is ShareResult.Broken)
+        // A negative seq can't exist (the decoder's require gives Broken, as for any malformed field).
+        assertTrue(runCatching { MailboxRef(MailboxRef.SERVER, m.id, m.key, -1) }.isFailure)
     }
 
     @Test
@@ -123,7 +127,9 @@ class AutoUpdateTest {
 
         val d1 = AutoUpdate.uploaded(d0, up, now)
         assertTrue(AutoUpdate.shareable(d1))
-        assertEquals(m.key.toList(), AutoUpdate.forShare(d1, StoreOps.mySharedPlan(d1, d1.share, today, Instant.ofEpochMilli(now))!!).mailbox!!.key.toList())
+        val shared = AutoUpdate.forShare(d1, StoreOps.mySharedPlan(d1, d1.share, today, Instant.ofEpochMilli(now))!!).mailbox!!
+        assertEquals(m.key.toList(), shared.key.toList())
+        assertEquals(up.seq, shared.seq) // the plan in this share is at least as new as that upload
         // Nothing changed: nothing to upload, not even on another day (the export day doesn't count).
         assertNull(AutoUpdate.upload(d1, SyncState(), today, now + 60_000))
         assertNull(AutoUpdate.upload(d1, SyncState(), today.plusDays(3), now + 3 * 86_400_000L))
@@ -158,7 +164,8 @@ class AutoUpdateTest {
         assertNull(off.share.mailbox)
         assertEquals(listOf(RetiredMailbox(Base64Url.encode(m.id), Base64Url.encode(m.token))), off.retiredMailboxes)
         assertNull(AutoUpdate.upload(off, SyncState(), today, now))
-        assertTrue(AutoUpdate.retiredDone(off, Base64Url.encode(m.id)).retiredMailboxes.isEmpty())
+        assertEquals(listOf(RetiredMailbox(Base64Url.encode(m.id), "", done = true)), AutoUpdate.retiredDone(off, Base64Url.encode(m.id)).retiredMailboxes)
+        assertTrue(AutoUpdate.toDelete(AutoUpdate.retiredDone(off, Base64Url.encode(m.id))).isEmpty())
 
         val n = MailboxCrypto.newMailbox()
         val reset = AutoUpdate.resetAccess(d1, n.token, n.id, n.key)
@@ -174,6 +181,62 @@ class AutoUpdateTest {
         assertEquals(Base64Url.encode(n.id), again.share.mailbox!!.id)
     }
 
+    @Test
+    fun aRestoreOrUndoNeverRevivesARetiredMailbox() {
+        val (d0, m1) = sending()
+        val withM1 = AutoUpdate.uploaded(d0, AutoUpdate.upload(d0, SyncState(), today, now)!!, now)
+        val id1 = Base64Url.encode(m1.id)
+        // Reset (M2), M1 deleted on the server; then the old backup (M1) is restored.
+        val m2 = MailboxCrypto.newMailbox()
+        val reset = AutoUpdate.retiredDone(AutoUpdate.resetAccess(withM1, m2.token, m2.id, m2.key), id1)
+        val restored = AutoUpdate.keepingMailboxes(reset, withM1)
+        assertEquals(Base64Url.encode(m2.id), restored.share.mailbox!!.id)
+        assertTrue(restored.autoUpdates.send)
+        assertTrue(AutoUpdate.toDelete(restored).isEmpty()) // M1 is already deleted, M2 in use
+        assertEquals(listOf(RetiredMailbox(id1, "", done = true)), restored.retiredMailboxes)
+
+        // Turned off here, then an undo to the state before: still off, M1 never comes back (deleted or pending).
+        val off = AutoUpdate.disableSending(withM1)
+        for (here in listOf(off, AutoUpdate.retiredDone(off, id1))) {
+            val undone = AutoUpdate.keepingMailboxes(here, withM1)
+            assertNull(undone.share.mailbox)
+            assertFalse(undone.autoUpdates.send)
+            assertEquals(listOf(id1), undone.retiredMailboxes.map { it.id })
+        }
+
+        // A device with a mailbox restores a backup with another live one: that one gets deleted, not orphaned.
+        val other = sending().first.let { AutoUpdate.uploaded(it, AutoUpdate.upload(it, SyncState(), today, now)!!, now) }
+        val merged = AutoUpdate.keepingMailboxes(withM1, other)
+        assertEquals(id1, merged.share.mailbox!!.id)
+        assertEquals(listOf(other.share.mailbox!!.id), AutoUpdate.toDelete(merged).map { it.id })
+
+        // A new phone (no mailbox, nothing retired) adopts the backup's: it keeps updating the same friends.
+        val adopted = AutoUpdate.keepingMailboxes(mine(), withM1)
+        assertEquals(withM1.share.mailbox, adopted.share.mailbox)
+        assertTrue(adopted.autoUpdates.send)
+    }
+
+    @Test
+    fun theServerDeletingMyMailboxTurnsSendingOff() {
+        val (d0, m) = sending()
+        val id = Base64Url.encode(m.id)
+        val gone = AutoUpdate.mailboxDeleted(d0, id)
+        assertFalse(gone.autoUpdates.send)
+        assertNull(gone.share.mailbox)
+        assertEquals(listOf(RetiredMailbox(id, "", done = true)), gone.retiredMailboxes)
+        assertTrue(AutoUpdate.uploadGone(SyncState()).sendStopped)
+        assertFalse(AutoUpdate.uploadSucceeded(AutoUpdate.uploadGone(SyncState())).sendStopped)
+        // A 410 for a mailbox no longer mine changes only the retired list.
+        val n = MailboxCrypto.newMailbox()
+        val other = AutoUpdate.mailboxDeleted(d0, Base64Url.encode(n.id))
+        assertEquals(d0.share.mailbox, other.share.mailbox)
+        // Deleted ones are remembered up to a limit, the newest; pending ones always stay.
+        var many = d0
+        repeat(AutoUpdate.MAX_DONE_RETIRED + 5) { i -> many = AutoUpdate.mailboxDeleted(many, Base64Url.encode(ByteArray(32) { i.toByte() })) }
+        assertEquals(AutoUpdate.MAX_DONE_RETIRED, many.retiredMailboxes.size)
+        assertEquals(Base64Url.encode(ByteArray(32) { (AutoUpdate.MAX_DONE_RETIRED + 4).toByte() }), many.retiredMailboxes.last().id)
+    }
+
     // ---- receiving -----------------------------------------------------------------------------------------------
 
     private fun subscribed(): Triple<StoredData, MailboxCrypto.NewMailbox, MailboxRef> {
@@ -186,14 +249,14 @@ class AutoUpdateTest {
     @Test
     fun aShareWithAMailboxSubscribes() {
         val (d, _, ref) = subscribed()
-        assertEquals(FriendMailbox(MailboxRef.SERVER, ref.idText, Base64Url.encode(ref.key)), d.mailboxes[friendId])
+        assertEquals(FriendMailbox(MailboxRef.SERVER, ref.idText, Base64Url.encode(ref.key), lastSeq = ref.seq), d.mailboxes[friendId])
         assertEquals(listOf(friendId), AutoUpdate.due(d, SyncState(), now).map { it.personId })
         assertEquals(AutoUpdate.Kind.WAITING, AutoUpdate.status(d, SyncState(), friendId).kind)
         assertEquals(AutoUpdate.Kind.OFF, AutoUpdate.status(AutoUpdate.setReceive(d, false), SyncState(), friendId).kind)
         assertTrue(AutoUpdate.due(AutoUpdate.setReceive(d, false), SyncState(), now).isEmpty())
-        // A later share without a mailbox keeps the subscription; removing the friend ends it.
-        val static = import(d, friendPlan())
-        assertEquals(ref.idText, static.mailboxes[friendId]!!.id)
+        // A later share without a mailbox ends the subscription (the dialog says so); so does removing the friend.
+        assertEquals(AutoUpdate.ImportEffect.ENDS, AutoUpdate.importEffect(d, friendPlan()))
+        assertNull(import(d, friendPlan()).mailboxes[friendId])
         assertTrue(StoreEdits.deleteFriend(d, friendId)!!.mailboxes.isEmpty())
         // A share with another mailbox (the friend reset access) replaces it.
         val n = MailboxCrypto.newMailbox()
@@ -225,7 +288,6 @@ class AutoUpdateTest {
         assertEquals(read(update).events, r.data.planOf(friendId)!!.events)
         assertEquals(d.friendSettings[friendId], r.data.friendSettings[friendId])
         assertEquals(now + 5, r.data.mailboxes[friendId]!!.lastSeq)
-        assertFalse(r.data.mailboxes[friendId]!!.reapply)
         assertEquals("e1", r.state.checks[ref.idText]!!.etag)
         val status = AutoUpdate.status(r.data, r.state, friendId)
         assertEquals(AutoUpdate.Kind.OK, status.kind)
@@ -250,14 +312,83 @@ class AutoUpdateTest {
     fun aManualImportLetsTheMailboxPlanBackIn() {
         val (d, _, ref) = subscribed()
         val r = AutoUpdate.received(d, SyncState(), friendId, ref.idText, now + 5, ShareCodec.qrPayload(friendPlan(drop = 2)), "e1", now + 10)
-        // An older share file opened by hand: the next check fetches without the ETag and applies the same blob again.
-        val manual = import(r.data, friendPlan())
-        assertTrue(manual.mailboxes[friendId]!!.reapply)
+        // An older share of the same mailbox opened by hand (made after their upload now + 1): its plan is shown, at
+        // that seq, so the next check fetches without the ETag and applies the newer blob again.
+        val older = MailboxRef(ref.server, ref.id, ref.key, now + 1)
+        assertEquals(AutoUpdate.ImportEffect.NONE, AutoUpdate.importEffect(r.data, friendPlan(mailbox = older)))
+        val manual = import(r.data, friendPlan(mailbox = older))
+        assertEquals(now + 1, manual.mailboxes[friendId]!!.lastSeq)
         val due = AutoUpdate.due(manual, r.state, now + AutoUpdate.CHECK_EVERY_MS + 10).single()
         assertNull(due.etag)
         val again = AutoUpdate.received(manual, r.state, friendId, ref.idText, now + 5, ShareCodec.qrPayload(friendPlan(drop = 2)), "e1", now + 20)
         assertEquals(AutoUpdate.Outcome.UPDATED, again.outcome)
         assertEquals(read(friendPlan(drop = 2)).events, again.data.planOf(friendId)!!.events)
+    }
+
+    @Test
+    fun aServerCantRollANewSubscriptionBack() {
+        // The share was made after the upload at now + 100: an older blob the server kept is never applied.
+        val m = MailboxCrypto.newMailbox()
+        val ref = MailboxRef(MailboxRef.SERVER, m.id, m.key, now + 100)
+        val d = AutoUpdate.setReceive(import(mine(), friendPlan(mailbox = ref)), true)
+        for (seq in listOf(now + 50, now + 100)) {
+            val r = AutoUpdate.received(d, SyncState(), friendId, ref.idText, seq, ShareCodec.qrPayload(friendPlan(drop = 4)), "e", now)
+            assertEquals(AutoUpdate.Outcome.STALE, r.outcome)
+            assertEquals(d, r.data)
+        }
+        val newer = AutoUpdate.received(d, SyncState(), friendId, ref.idText, now + 101, ShareCodec.qrPayload(friendPlan(drop = 4)), "e", now)
+        assertEquals(AutoUpdate.Outcome.UPDATED, newer.outcome)
+    }
+
+    @Test
+    fun aForgedShareLosesTheFriendAtTheirNextRealShare() {
+        // Someone else's file with Tom's id and their own mailbox (they hold its token): it subscribes Tom's entry.
+        val (real, _, realRef) = subscribed()
+        val forger = MailboxCrypto.newMailbox()
+        val forged = friendPlan(name = "Tom (fake)", mailbox = MailboxRef(MailboxRef.SERVER, forger.id, forger.key, now))
+        // The dialog says the update source changes.
+        assertEquals(AutoUpdate.ImportEffect.NEW_SOURCE, AutoUpdate.importEffect(real, forged))
+        val hijacked = import(real, forged)
+        assertEquals(Base64Url.encode(forger.id), hijacked.mailboxes[friendId]!!.id)
+        // Tom's next real share by hand without updates: the forged mailbox is gone, nothing puts it back.
+        assertEquals(AutoUpdate.ImportEffect.ENDS, AutoUpdate.importEffect(hijacked, friendPlan()))
+        val plain = import(hijacked, friendPlan())
+        assertNull(plain.mailboxes[friendId])
+        assertTrue(AutoUpdate.due(plain, SyncState(), now, force = true).isEmpty())
+        // Or with updates: his mailbox again (the dialog said "new source").
+        assertEquals(AutoUpdate.ImportEffect.NEW_SOURCE, AutoUpdate.importEffect(hijacked, friendPlan(mailbox = realRef)))
+        assertEquals(realRef.idText, import(hijacked, friendPlan(mailbox = realRef)).mailboxes[friendId]!!.id)
+        // A first share with a mailbox subscribes; none before and after: nothing to say.
+        assertEquals(AutoUpdate.ImportEffect.SUBSCRIBES, AutoUpdate.importEffect(mine(), forged))
+        assertEquals(AutoUpdate.ImportEffect.NONE, AutoUpdate.importEffect(mine(), friendPlan()))
+    }
+
+    @Test
+    fun malformedMailboxesFromABackupAreDropped() {
+        val (d0, _) = sending()
+        val (sub, _, ref) = subscribed()
+        val d = d0.copy(
+            people = sub.people, plans = sub.plans,
+            mailboxes = sub.mailboxes + ("00000000000000bb" to FriendMailbox(id = "AAAA", key = "AAAA")),
+            retiredMailboxes = listOf(RetiredMailbox("AAAA", "AAAA")),
+            autoUpdates = AutoUpdates(send = true, receive = true),
+        )
+        val bad = d.copy(share = d.share.copy(mailbox = d.share.mailbox!!.copy(token = "not base64!")))
+        val text = de.luwify.stundenplanmd.core.store.BackupFormat.encode(
+            bad, null, de.luwify.stundenplanmd.core.store.ThemeBackup("system", "system", 0x7839D0, false, ""), "system", de.luwify.stundenplanmd.core.store.UpdatesBackup(),
+        )
+        val back = (de.luwify.stundenplanmd.core.store.BackupFormat.decode(text) as de.luwify.stundenplanmd.core.store.BackupFileResult.Ok).backup.data
+        assertEquals(mapOf(friendId to sub.mailboxes.getValue(friendId)), back.mailboxes)
+        assertTrue(back.retiredMailboxes.isEmpty())
+        assertNull(back.share.mailbox)
+        assertFalse(back.autoUpdates.send) // my mailbox was unusable: sending is off, turning it on makes a new one
+        assertTrue(back.autoUpdates.receive)
+        // Nothing of what follows throws on it.
+        assertEquals(listOf(ref.idText), AutoUpdate.due(back, SyncState(), now).map { it.id })
+        assertNull(AutoUpdate.upload(back, SyncState(), today, now))
+        // Well-formed data comes through unchanged.
+        val good = d.copy(retiredMailboxes = emptyList(), mailboxes = sub.mailboxes)
+        assertTrue(good === AutoUpdate.sanitized(good))
     }
 
     @Test
@@ -267,7 +398,7 @@ class AutoUpdateTest {
         val later = now + AutoUpdate.CHECK_EVERY_MS + 10
         assertEquals("e1", AutoUpdate.due(r.data, r.state, later).single().etag)
         // Undo of some edit made before the update: the stored data from before it, the device-local state stays.
-        val undone = d.copy(mailboxes = d.mailboxes + (friendId to d.mailboxes.getValue(friendId).copy(reapply = false)))
+        val undone = d
         val due = AutoUpdate.due(undone, r.state, later).single()
         assertNull(due.etag)
         val again = AutoUpdate.received(undone, r.state, friendId, ref.idText, now + 5, ShareCodec.qrPayload(friendPlan(drop = 2)), "e1", later)

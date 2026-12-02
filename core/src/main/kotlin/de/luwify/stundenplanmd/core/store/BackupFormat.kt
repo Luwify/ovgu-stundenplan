@@ -129,7 +129,9 @@ object BackupFormat {
             BackupFileResult.TooNew
         } else {
             val obj = upgrade(obj)
-            val data = json.decodeFromJsonElement(StoredData.serializer(), Migrations.migrate(obj.getValue("data").jsonObject))
+            val data = de.luwify.stundenplanmd.core.sync.AutoUpdate.sanitized(
+                json.decodeFromJsonElement(StoredData.serializer(), Migrations.migrate(obj.getValue("data").jsonObject)),
+            )
             BackupFileResult.Ok(
                 BackupFile(
                     data, obj["ics"]?.jsonPrimitive?.content,
