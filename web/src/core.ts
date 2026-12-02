@@ -242,7 +242,25 @@ export interface Week {
 }
 
 export type ShareError = { error: 'notAShare' | 'tooNew' | 'broken' | 'own'; reason?: string }
-export type SharePeek = { name: string; planDate: string; exportedOn: string; events: number; known: boolean; own: boolean } | ShareError
+/** [updates]: the share carries a mailbox of the app's server: "offer" while receiving is off, "on" when it is on. */
+export type SharePeek = { name: string; planDate: string; exportedOn: string; events: number; known: boolean; own: boolean; updates: 'on' | 'offer' | null } | ShareError
+
+/** The automatic updates as the settings page shows them. */
+export interface AutoUpdatesInfo {
+  send: boolean
+  receive: boolean
+  canSend: boolean
+  claimed: boolean
+  uploadedAt: number | null
+  uploadFailures: number
+  friendsWithUpdates: number
+}
+
+export type UpdateKind = 'NONE' | 'OFF' | 'WAITING' | 'OK' | 'GONE' | 'BROKEN'
+export interface UpdateStatus { kind: UpdateKind; updatedAt: number | null; lastCheck: number | null }
+export interface DueCheck { personId: string; id: string; etag: string | null }
+export type UploadAnswer = 'ok' | 'busy' | 'rejected' | 'offline'
+export type Upload = core.PreparedUpload
 export type ShareImport = { ok: true; id: string; name: string; replaced: boolean } | ShareError
 export type IcsImport = { ok: true; events: number; dropped: number } | { error: 'notCalendar' | 'noEvents' }
 export type Restore =
@@ -326,6 +344,86 @@ export class Core {
 
   shareFileName(personId: string): string {
     return this.c.shareFileName(personId)
+  }
+
+  // ---- automatic updates (the SyncState JSON is kept by the caller: an undo replaces this object)
+
+  autoUpdates(sync: string | null): AutoUpdatesInfo {
+    return JSON.parse(this.c.autoUpdates(sync))
+  }
+
+  updateStatus(sync: string | null, personId: string): UpdateStatus {
+    return JSON.parse(this.c.updateStatus(sync, personId))
+  }
+
+  setReceive(on: boolean) {
+    this.c.setReceive(on)
+  }
+
+  enableSending(): Promise<void> {
+    return this.c.enableSending() as Promise<unknown> as Promise<void>
+  }
+
+  disableSending() {
+    this.c.disableSending()
+  }
+
+  resetAccess(): Promise<void> {
+    return this.c.resetAccess() as Promise<unknown> as Promise<void>
+  }
+
+  canShareUpdates(): boolean {
+    return this.c.canShareUpdates()
+  }
+
+  myQrPayload(withUpdates: boolean, now = Date.now()): Uint8Array | null {
+    const p = this.c.myQrPayload(now, withUpdates)
+    return p ? u8(p) : null
+  }
+
+  myShareFile(withUpdates: boolean, now = Date.now()): Uint8Array | null {
+    const p = this.c.myShareFile(now, withUpdates)
+    return p ? u8(p) : null
+  }
+
+  prepareUpload(sync: string | null, force: boolean, now = Date.now()): Promise<Upload | null> {
+    return this.c.prepareUpload(sync, now, force) as Promise<Upload | null>
+  }
+
+  uploadResult(sync: string | null, upload: Upload, answer: UploadAnswer, now = Date.now()): { sync: string; retryMs: number } {
+    return JSON.parse(this.c.uploadResult(sync, upload, answer, now))
+  }
+
+  retired(): { id: string; token: string }[] {
+    return JSON.parse(this.c.retired())
+  }
+
+  retiredDone(id: string) {
+    this.c.retiredDone(id)
+  }
+
+  dueChecks(sync: string | null, force: boolean, only: string | null, now = Date.now()): DueCheck[] {
+    return JSON.parse(this.c.dueChecks(sync, now, force, only))
+  }
+
+  async received(sync: string | null, d: DueCheck, blob: Uint8Array, etag: string | null, now = Date.now()): Promise<{ sync: string; outcome: string }> {
+    return JSON.parse(await (this.c.received(sync, d.personId, d.id, i8(blob), etag, now) as Promise<string>))
+  }
+
+  notModified(sync: string | null, id: string, now = Date.now()): string {
+    return this.c.notModified(sync, id, now)
+  }
+
+  missing(sync: string | null, id: string, now = Date.now()): string {
+    return this.c.missing(sync, id, now)
+  }
+
+  checkFailed(sync: string | null, id: string, busy: boolean, now = Date.now()): string {
+    return this.c.checkFailed(sync, id, now, busy)
+  }
+
+  pruneSync(sync: string | null): string {
+    return this.c.pruneSync(sync)
   }
 
   backup(ics: string | null, extras: string | null, now = Date.now()): string {

@@ -3,6 +3,7 @@ import { Frames, qrText } from '../core'
 import { drawQr, encodeQr, readableQr } from '../qr'
 import { t } from '../i18n'
 import { Button, Dialog } from './ui'
+import { UpdatesSwitch } from './AutoUpdates'
 
 /** The app's rules (ui/ShareQr): one code up to version 20, else the animation (version 12 frames at 6 fps). */
 export const MAX_SINGLE_VERSION = 20
@@ -16,6 +17,9 @@ export function QrShow(props: {
   onMode: (m: 'single' | 'animated') => void
   onShareFile: () => void
   onClose: () => void
+  /** My plan while sending is on: "Mit automatischen Updates" (re-encodes the code); null = not offered. */
+  withUpdates?: boolean | null
+  onUpdates?: (on: boolean) => void
 }) {
   // One code: read back first and switch the mask if needed (ShareQr.readable); frames as the app: default mask.
   const text = useMemo(() => qrText(props.payload), [props.payload])
@@ -79,6 +83,7 @@ export function QrShow(props: {
               <button type="button" aria-pressed={mode === 'animated'} onClick={() => props.onMode('animated')}>{t('qr_mode_animated')}</button>
             </div>
           )}
+          {props.withUpdates != null && <UpdatesSwitch checked={props.withUpdates} onChange={(on) => props.onUpdates?.(on)} />}
           <Button variant="tonal" onClick={props.onShareFile}>{t('share_as_file')}</Button>
         </div>
       </div>

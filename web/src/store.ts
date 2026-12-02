@@ -1,4 +1,5 @@
-// Everything stays in this browser: one IndexedDB key-value store. Nothing is sent anywhere.
+// Everything stays in this browser: one IndexedDB key-value store. Only the automatic updates (off by default) send
+// anything, and only as encrypted blobs (sync.ts).
 const DB = 'stundenplan-md'
 const STORE = 'kv'
 
@@ -40,10 +41,12 @@ export interface Stored {
   firstData: number | null
   language: 'system' | 'de' | 'en'
   qrMode: 'single' | 'animated' | null
+  /** Device-local state of the automatic updates (SyncState JSON: last checks, ETags, back-off; no keys). */
+  sync: string | null
 }
 
 const defaults: Stored = {
-  state: null, ics: null, extras: null, rejected: null, lastBackup: null, firstData: null, language: 'system', qrMode: null,
+  state: null, ics: null, extras: null, rejected: null, lastBackup: null, firstData: null, language: 'system', qrMode: null, sync: null,
 }
 
 export async function loadAll(): Promise<Stored> {

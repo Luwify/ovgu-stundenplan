@@ -52,4 +52,11 @@ for f in web/android-check/web-edits-*.json; do
     echo "$out" | grep -q "\"$k\":[1-9]" || { echo "  missing $k"; status=1; }
   done
 done
+# Blobs the web app uploaded to the (fake) mailbox: the JVM's AES-GCM opens them with the key from the web's share file.
+for f in web/android-check/mailbox-*.blob; do
+  [ -f "$f" ] || continue
+  out=$(./gradlew -q :core:qrTool --args="mailbox $f ${f%.blob}.stundenplan" | tail -1)
+  echo "$f: $out"
+  echo "$out" | grep -q '"ok":true,.*"name":"Alex B."' || status=1
+done
 [ $status -eq 0 ] && echo "Android decoder: all web codes and files read." || { echo "Android decoder: FAILED"; exit 1; }

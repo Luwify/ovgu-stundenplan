@@ -84,6 +84,11 @@ data class SyncState(
 data class MailboxCheck(
     val lastCheck: Long = 0,
     val etag: String? = null,
+    /**
+     * The friend's [FriendMailbox.lastSeq] the [etag] belongs to. The ETag is sent only while they still match: an undo
+     * or a restored backup can put an older plan (and lastSeq) back, and a 304 must not keep it there.
+     */
+    val etagSeq: Long = 0,
     val missingSince: Long? = null,
     val gone: Boolean = false,
     val broken: Boolean = false,
@@ -247,7 +252,7 @@ object AutoUpdate {
             val m = data.mailboxes[person.id]?.takeIf { it.server == MailboxRef.SERVER } ?: return@mapNotNull null
             val check = state.checks[m.id] ?: MailboxCheck()
             val wanted = force || (!check.gone && nowMs - check.lastCheck >= CHECK_EVERY_MS)
-            if (wanted) Due(person.id, m.id, check.etag.takeUnless { m.reapply }) else null
+            if (wanted) Due(person.id, m.id, check.etag.takeIf { !m.reapply && check.etagSeq == m.lastSeq }) else null
         }
     }
 
@@ -300,10 +305,11 @@ object AutoUpdate {
      */
     fun received(data: StoredData, state: SyncState, personId: String, id: String, seq: Long, payload: ByteArray?, etag: String?, nowMs: Long): Received {
         val m = data.mailboxes[personId]?.takeIf { it.id == id } ?: return Received(data, state, Outcome.UNCHANGED)
-        fun record(broken: Boolean) = check(state, id) {
-            it.copy(lastCheck = nowMs, etag = if (broken) null else etag, missingSince = null, gone = false, broken = broken)
+        fun record(broken: Boolean, etagSeq: Long = m.lastSeq) = check(state, id) {
+            it.copy(lastCheck = nowMs, etag = if (broken) null else etag, etagSeq = etagSeq, missingSince = null, gone = false, broken = broken)
         }
         if (payload == null) return Received(data, record(true), Outcome.BROKEN)
+        // STALE: the ETag of an older blob than mine would only skip that one again; the next newer blob has another.
         if (seq < m.lastSeq || (seq == m.lastSeq && !m.reapply)) return Received(data, record(false), Outcome.STALE)
         val plan = (ShareCodec.decode(payload) as? ShareResult.Ok)?.plan
         if (plan == null || plan.personId != personId || plan.mailbox != null) return Received(data, record(true), Outcome.BROKEN)
@@ -311,7 +317,7 @@ object AutoUpdate {
             ?: return Received(data, record(true), Outcome.BROKEN)
         val next = imported.data.copy(mailboxes = imported.data.mailboxes + (personId to m.copy(lastSeq = seq, reapply = false)))
         val changed = comparable(data, personId) != comparable(next, personId)
-        return Received(next, record(false), if (changed) Outcome.UPDATED else Outcome.UNCHANGED)
+        return Received(next, record(false, etagSeq = seq), if (changed) Outcome.UPDATED else Outcome.UNCHANGED)
     }
 
     /** What a friend's update can visibly change: their shared name and the plan, without import time and export day. */

@@ -9,6 +9,25 @@ const here = fileURLToPath(new URL('.', import.meta.url))
 
 const version = process.env.APP_VERSION ?? `dev-${new Date().toISOString().slice(0, 10)}`
 
+// The mailbox server of the automatic updates (worker/): a bare https origin (http only to this machine, for tests).
+// It goes into the code and into the CSP's connect-src; nothing else may be contacted.
+const mailboxOrigin = (process.env.MAILBOX_URL ?? 'https://stundenplan-mailbox.luwify.workers.dev').replace(/\/$/, '')
+if (!/^https:\/\/[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(mailboxOrigin) && !/^http:\/\/(127\.0\.0\.1|localhost)(:\d{1,5})?$/.test(mailboxOrigin)) {
+  throw new Error(`MAILBOX_URL must be a bare https origin: ${mailboxOrigin}`)
+}
+
+/** Allows exactly the mailbox server in the CSP (connect-src), next to 'self'. */
+function mailboxCsp(): Plugin {
+  return {
+    name: 'stundenplan-mailbox-csp',
+    transformIndexHtml(html) {
+      const out = html.replace("connect-src 'self';", `connect-src 'self' ${mailboxOrigin};`)
+      if (out === html) throw new Error("index.html: CSP connect-src 'self'; not found")
+      return out
+    },
+  }
+}
+
 /** Writes dist/sw.js from src/sw.template.js with the list of built files and a version derived from their content. */
 function serviceWorker(): Plugin {
   return {
@@ -35,8 +54,8 @@ function serviceWorker(): Plugin {
 
 export default defineConfig({
   base: './',
-  plugins: [preact(), serviceWorker()],
-  define: { __APP_VERSION__: JSON.stringify(version) },
+  plugins: [preact(), serviceWorker(), mailboxCsp()],
+  define: { __APP_VERSION__: JSON.stringify(version), __MAILBOX_ORIGIN__: JSON.stringify(mailboxOrigin) },
   build: { target: 'safari15', sourcemap: false, chunkSizeWarningLimit: 900 },
   server: { host: '127.0.0.1' },
 })

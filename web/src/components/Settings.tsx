@@ -7,6 +7,7 @@ import { ColorEditor, CustomThemeEditor } from './ThemeEditor'
 import { rgbHex } from '../colors'
 import { dateShort, dayAndDate, plural, t, timeRange } from '../i18n'
 import { Switch } from './Editors'
+import { AutoUpdatesPage, autoSummary } from './AutoUpdates'
 import { Button, Dialog, Icon, IconButton } from './ui'
 
 export function Settings(props: {
@@ -31,6 +32,7 @@ export function Settings(props: {
   const theme = m.theme
   const [colors, setColors] = useState(false)
   const [about, setAbout] = useState<null | 'versions' | 'licenses' | 'share'>(null)
+  const [auto, setAuto] = useState(false)
   const core = m.core
   const me = core.people().find((p) => p.isMe)
   const identity = core.shareIdentity()
@@ -105,6 +107,14 @@ export function Settings(props: {
           checked={identity.withChanges}
           onChange={(on) => { core.edit.setShareChanges(on); void m.commit() }}
         />
+        <button type="button" class="settings-row" data-testid="auto-updates" onClick={() => setAuto(true)}>
+          <span class="list-text">
+            <span>{t('auto_title')}</span>
+            <span class="muted small">{autoSummary(m)}</span>
+          </span>
+          <Icon name="chevron_right" />
+        </button>
+        {auto && <AutoUpdatesPage model={m} onName={props.onName} onClose={() => setAuto(false)} />}
       </section>
       <section class="settings-section">
         <h3>{t('hidden_title')}</h3>

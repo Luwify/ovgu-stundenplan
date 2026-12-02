@@ -3,6 +3,7 @@ import { Core } from './core'
 import { persist, save, type Stored } from './store'
 import { resolveLang, setLang, t } from './i18n'
 import { DEFAULT_THEME, type ThemeSpec } from './theme'
+import type { AutoSync } from './sync'
 
 export interface Snapshot {
   state: string
@@ -25,6 +26,10 @@ export class Model {
   snack: Snack | null = null
   updateReady: (() => void) | null = null
   persisted: boolean | null = null
+  /** The automatic updates (set at start, main.tsx). */
+  autoSync: AutoSync | null = null
+  /** Called after every stored change (the automatic updates schedule an upload check). */
+  onCommit: (() => void) | null = null
   private listeners = new Set<() => void>()
 
   constructor(stored: Stored) {
@@ -57,6 +62,7 @@ export class Model {
     Object.assign(this.stored, values)
     this.emit()
     await save(values)
+    this.onCommit?.()
     if (!this.persisted) {
       this.persisted = await persist()
       this.emit()

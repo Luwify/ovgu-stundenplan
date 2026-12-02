@@ -261,6 +261,21 @@ class AutoUpdateTest {
     }
 
     @Test
+    fun anUndoThatPutsAnOlderPlanBackIsFetchedAgain() {
+        val (d, _, ref) = subscribed()
+        val r = AutoUpdate.received(d, SyncState(), friendId, ref.idText, now + 5, ShareCodec.qrPayload(friendPlan(drop = 2)), "e1", now + 10)
+        val later = now + AutoUpdate.CHECK_EVERY_MS + 10
+        assertEquals("e1", AutoUpdate.due(r.data, r.state, later).single().etag)
+        // Undo of some edit made before the update: the stored data from before it, the device-local state stays.
+        val undone = d.copy(mailboxes = d.mailboxes + (friendId to d.mailboxes.getValue(friendId).copy(reapply = false)))
+        val due = AutoUpdate.due(undone, r.state, later).single()
+        assertNull(due.etag)
+        val again = AutoUpdate.received(undone, r.state, friendId, ref.idText, now + 5, ShareCodec.qrPayload(friendPlan(drop = 2)), "e1", later)
+        assertEquals(AutoUpdate.Outcome.UPDATED, again.outcome)
+        assertEquals("e1", AutoUpdate.due(again.data, again.state, later + AutoUpdate.CHECK_EVERY_MS).single().etag)
+    }
+
+    @Test
     fun nothingIsAppliedThatIsntTheirsOrDoesntDecrypt() {
         val (d, _, ref) = subscribed()
         // Didn't decrypt.

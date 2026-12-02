@@ -5,3 +5,6 @@ Neu:
 Geändert:
 - Updates werden nur noch nach Bestätigung im Installationsdialog von Android installiert.
 - Die Schaltfläche „Herunterladen“ im Hinweis auf Mensa MD öffnet die Release-Seite auf GitHub im Browser.
+
+Web-Version:
+- Automatische Updates wie in der App (Einstellungen › Automatische Updates), ebenfalls standardmäßig aus; Freigaben und Pläne von Freunden mit automatischen Updates funktionieren zwischen App und Browser in beide Richtungen

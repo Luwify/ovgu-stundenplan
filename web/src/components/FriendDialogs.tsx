@@ -1,10 +1,19 @@
 import { useState } from 'preact/hooks'
-import type { PersonInfo } from '../core'
+import type { PersonInfo, UpdateStatus } from '../core'
+import { FriendUpdateStatus } from './AutoUpdates'
 import { dateShort, t } from '../i18n'
 import { Button, Dialog, Icon } from './ui'
 
 /** A friend's details (the app's FriendDialog): local name (empty = the shared one), Stand, shared on, remove. */
-export function FriendDialog(props: { person: PersonInfo; onRename: (name: string | null) => void; onDelete: () => void; onClose: () => void }) {
+export function FriendDialog(props: {
+  person: PersonInfo
+  onRename: (name: string | null) => void
+  onDelete: () => void
+  onClose: () => void
+  status?: UpdateStatus
+  checking?: boolean
+  onCheck?: () => void
+}) {
   const p = props.person
   const [name, setName] = useState(p.localName ?? '')
   const save = () => props.onRename(name.trim() || null)
@@ -28,7 +37,9 @@ export function FriendDialog(props: { person: PersonInfo; onRename: (name: strin
         <p class="small">{p.fromIcs ? t('from_ics_name', p.sharedName) : t('friend_shared_name', p.sharedName)}</p>
         <p>{p.planDate ? t('stand', dateShort(p.planDate)) : ''}</p>
         {!p.fromIcs && <p>{t('friend_shared_on', p.exportedOn ? dateShort(p.exportedOn) : '–')}</p>}
-        <p class="muted small">{t(p.fromIcs ? 'friend_update_hint_ics' : 'friend_update_hint')}</p>
+        {p.fromIcs || !props.status
+          ? <p class="muted small">{t(p.fromIcs ? 'friend_update_hint_ics' : 'friend_update_hint')}</p>
+          : <FriendUpdateStatus status={props.status} checking={props.checking ?? false} onCheck={props.onCheck ?? (() => {})} />}
       </div>
       <button type="button" class="btn btn-text danger-text" onClick={props.onDelete}>
         <Icon name="delete" size={18} />{t('friend_delete')}

@@ -66,6 +66,7 @@ FreeGaps, ManualCourses, Subjects), but the *StoredData edits* that use it live 
 | Mensa MD banner | `MensaBanner` | — | **n/a** | |
 | NFC, notifications, baseline profiles | — | — | **n/a** | |
 | "App teilen" as APK | `UpdateScreens` | — | **n/a** | replaced by "Web-App teilen" |
+| Automatic updates (settings page, per-share switch, import offer, friend status, "Jetzt prüfen") | `data/sync/AutoSync`, `AutoUpdatesScreen`, `QrScreens`, `FriendConfirmDialog`, `PlanDrawer` | yes (`sync/AutoUpdate`, `WebMailboxCrypto`) | done | `sync.ts` (requests, timing) + `components/AutoUpdates.tsx` |
 
 ## Phase log
 - Phase 0 (inventory): done, this file.
@@ -105,5 +106,8 @@ FreeGaps, ManualCourses, Subjects), but the *StoredData edits* that use it live 
   clash with text selection and iPadOS's own long-press menu.
 - The orphan cleanup list's undo is the snackbar (the app shows an inline undo row in the settings list).
 - Not built on purpose: APK updater, version check, Mensa MD banner, NFC, notifications, baseline profiles, APK sharing.
-- Bundle (production build): JS 1,203 KB (338 KB gzip; was 1,024 KB), CSS 28 KB (6 KB gzip). Most of the JS is the
+- Automatic updates: the app checks on start and when it comes to the foreground; the web checks on load and when the
+  page becomes visible (`visibilitychange`), and uploads when it is hidden (fetch with `keepalive`). A browser can't
+  run anything while the page is closed, neither can the app (no background jobs), so the behaviour is the same.
+- Bundle (production build): JS 1,283 KB (358 KB gzip; was 1,203 KB), CSS 29 KB (6 KB gzip). Most of the JS is the
   Kotlin/JS core and ZXing as before.

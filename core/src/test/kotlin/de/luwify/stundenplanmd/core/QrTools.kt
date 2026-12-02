@@ -261,6 +261,16 @@ fun main(args: Array<String>) {
                 else -> println("""{"file":"${File(path).name}","ok":false,"result":"$r"}""")
             }
         }
+        // A mailbox blob the web app uploaded, opened by the JVM's crypto with the key of the share file that carries the
+        // mailbox (format 6): the plan inside, as the Android app would apply it.
+        "mailbox" -> {
+            val plan = (ShareCodec.parse(File(args[2]).readBytes()) as? ShareResult.Ok)?.plan
+            val ref = plan?.mailbox
+            val opened = ref?.let { de.luwify.stundenplanmd.core.sync.jvm.MailboxCrypto.openBlob(it.id, it.key, File(args[1]).readBytes()) }
+            val inner = opened?.let { ShareCodec.decode(it.payload) as? ShareResult.Ok }?.plan
+            if (inner == null) println("""{"ok":false,"share":${plan != null},"mailbox":${ref != null},"opened":${opened != null}}""")
+            else println("""{"ok":true,"id":"${ref.idText}","seq":${opened.seq},"name":"${inner.name}","events":${inner.events.size},"person":"${inner.personId}"}""")
+        }
         // A backup file read as the app reads it: the summary of its data, or the error.
         "backup" -> args.drop(1).forEach { path ->
             when (val r = BackupFormat.decode(File(path).readText())) {

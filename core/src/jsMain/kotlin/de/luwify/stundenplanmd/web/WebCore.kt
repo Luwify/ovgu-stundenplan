@@ -54,6 +54,10 @@ import de.luwify.stundenplanmd.core.store.StoredData
 import de.luwify.stundenplanmd.core.store.SubjectPalette
 import de.luwify.stundenplanmd.core.store.ThemeBackup
 import de.luwify.stundenplanmd.core.store.UpdatesBackup
+import de.luwify.stundenplanmd.core.sync.AutoUpdate
+import de.luwify.stundenplanmd.core.sync.MailboxRef
+import de.luwify.stundenplanmd.core.sync.SyncState
+import de.luwify.stundenplanmd.core.sync.WebMailboxCrypto
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -68,6 +72,7 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
+import kotlin.js.Promise
 
 // The web app's entry into :core. Everything crosses the boundary as JSON strings (and ByteArray = Int8Array for
 // files and QR payloads), so the TypeScript side needs no Kotlin types. State = StoredData, the same JSON the
@@ -686,6 +691,8 @@ class WebCore(stateJson: String?) {
             obj(
                 "name" to p.name, "planDate" to p.planDate.toString(), "exportedOn" to p.exportedOn.toString(), "events" to p.events.size,
                 "known" to (data.person(p.personId) != null), "own" to (p.personId == data.share.id),
+                // A share with automatic updates (from the app's server): "offer" = receiving is off, "on" = it is on.
+                "updates" to if (p.mailbox?.server != MailboxRef.SERVER) null else if (data.autoUpdates.receive) "on" else "offer",
             ).toString()
         }
         else -> error(r)
@@ -756,6 +763,120 @@ class WebCore(stateJson: String?) {
         return "Stundenplan $safe.${ShareCodec.FILE_EXTENSION}"
     }
 
+    // ---- automatic updates (rules in :core sync/AutoUpdate; the device-local SyncState JSON is the caller's, kept in
+    // IndexedDB, because an undo replaces this object; requests are made by web/src/sync.ts)
+
+    private fun sync(syncJson: String?): SyncState =
+        syncJson?.let { runCatching { json.decodeFromString(SyncState.serializer(), it) }.getOrNull() } ?: SyncState()
+
+    private fun syncText(state: SyncState): String = json.encodeToString(SyncState.serializer(), state)
+
+    /** {send, receive, canSend, claimed, uploadedAt, uploadFailures, friendsWithUpdates} for the settings page. */
+    fun autoUpdates(syncJson: String?): String {
+        val m = data.share.mailbox
+        return obj(
+            "send" to data.autoUpdates.send, "receive" to data.autoUpdates.receive, "canSend" to AutoUpdate.canSend(data),
+            "claimed" to (m?.claimed == true), "uploadedAt" to m?.uploadedAt?.toDouble(),
+            "uploadFailures" to sync(syncJson).uploadFailures,
+            "friendsWithUpdates" to data.people.count { !it.isMe && data.mailboxes[it.id]?.server == MailboxRef.SERVER },
+        ).toString()
+    }
+
+    /** {kind, updatedAt, lastCheck} of a friend ([AutoUpdate.status]); kind NONE..BROKEN. */
+    fun updateStatus(syncJson: String?, personId: String): String {
+        val st = AutoUpdate.status(data, sync(syncJson), personId)
+        return obj("kind" to st.kind.name, "updatedAt" to st.updatedAt?.toDouble(), "lastCheck" to st.lastCheck?.toDouble()).toString()
+    }
+
+    fun setReceive(on: Boolean) = set(AutoUpdate.setReceive(data, on))
+
+    /** Turns sending on with a new mailbox from WebCrypto (an existing one is kept); the caller uploads at once. */
+    fun enableSending(): Promise<Unit> = WebMailboxCrypto.newMailbox().then { m -> set(AutoUpdate.enableSending(data, m.token, m.id, m.key)) }
+
+    /** Turns sending off; the mailbox goes to [retired] for deletion. */
+    fun disableSending() = set(AutoUpdate.disableSending(data))
+
+    /** "Zugang zurücksetzen": a new mailbox, the old one to [retired]. */
+    fun resetAccess(): Promise<Unit> = WebMailboxCrypto.newMailbox().then { m -> set(AutoUpdate.resetAccess(data, m.token, m.id, m.key)) }
+
+    fun canShareUpdates(): Boolean = AutoUpdate.shareable(data)
+
+    /** My QR payload, with my mailbox when [withUpdates] and sending is on (format 6), else as [qrPayload]. */
+    fun myQrPayload(nowMs: Double, withUpdates: Boolean): ByteArray? = myShared(nowMs, withUpdates)?.let { ShareCodec.qrPayload(it) }
+
+    /** My share file, with my mailbox when [withUpdates] and sending is on. */
+    fun myShareFile(nowMs: Double, withUpdates: Boolean): ByteArray? = myShared(nowMs, withUpdates)?.let { ShareCodec.file(it) }
+
+    private fun myShared(nowMs: Double, withUpdates: Boolean): SharedPlan? =
+        shared(StoredData.ME, nowMs)?.let { if (withUpdates) AutoUpdate.forShare(data, it) else it }
+
+    /** The upload that is due now ([AutoUpdate.upload]), sealed; null when there is none. */
+    fun prepareUpload(syncJson: String?, nowMs: Double, force: Boolean): Promise<PreparedUpload?> {
+        val up = AutoUpdate.upload(data, sync(syncJson), localNow(nowMs).toLocalDate(), nowMs.toLong(), force) ?: return Promise.resolve(null)
+        return WebMailboxCrypto.sealBlob(up.id, up.key, up.seq, up.payload).then { blob ->
+            PreparedUpload(up.idText, up.token, up.seq.toDouble(), up.crc.toDouble(), up.size, blob)
+        }
+    }
+
+    /**
+     * The server's answer to [upload]: "ok", "busy", "rejected" or "offline". Returns {sync, retryMs}: the new SyncState
+     * JSON and when to try again (-1 = not before the next change or start).
+     */
+    fun uploadResult(syncJson: String?, upload: PreparedUpload, result: String, nowMs: Double): String {
+        val state = sync(syncJson)
+        return when (result) {
+            "ok" -> {
+                val done = AutoUpdate.Upload(upload.id, "", upload.seq.toLong(), ByteArray(0), upload.crc.toLong(), upload.size, ByteArray(0), ByteArray(0))
+                set(AutoUpdate.uploaded(data, done, nowMs.toLong()))
+                obj("sync" to syncText(AutoUpdate.uploadSucceeded(state)), "retryMs" to -1).toString()
+            }
+            "offline" -> obj("sync" to syncText(state), "retryMs" to -1).toString()
+            else -> {
+                val next = AutoUpdate.uploadFailed(state, nowMs.toLong())
+                obj("sync" to syncText(next), "retryMs" to AutoUpdate.backoff(next.uploadFailures).toDouble()).toString()
+            }
+        }
+    }
+
+    /** [{id, token}] of mailboxes to delete on the server (turned off, replaced); one in use again is just dropped. */
+    fun retired(): String {
+        data.retiredMailboxes.filter { it.id == data.share.mailbox?.id }.forEach { set(AutoUpdate.retiredDone(data, it.id)) }
+        return JsonArray(data.retiredMailboxes.map { obj("id" to it.id, "token" to it.token) }).toString()
+    }
+
+    /** A retired mailbox is deleted (or the server refused for good). */
+    fun retiredDone(id: String) = set(AutoUpdate.retiredDone(data, id))
+
+    /** [{personId, id, etag}]: friends' mailboxes to check now ([force]: all of them; [only]: that friend's). */
+    fun dueChecks(syncJson: String?, nowMs: Double, force: Boolean, only: String?): String =
+        JsonArray(
+            AutoUpdate.due(data, sync(syncJson), nowMs.toLong(), force).filter { only == null || it.personId == only }
+                .map { obj("personId" to it.personId, "id" to it.id, "etag" to it.etag) },
+        ).toString()
+
+    /**
+     * A friend's mailbox answered 200 with [blob]: opened with their key, applied like a re-import if it is newer and
+     * theirs. Resolves to {sync, outcome} (UPDATED, UNCHANGED, STALE, BROKEN).
+     */
+    fun received(syncJson: String?, personId: String, id: String, blob: ByteArray, etag: String?, nowMs: Double): Promise<String> {
+        val m = data.mailboxes[personId]?.takeIf { it.id == id } ?: return Promise.resolve(obj("sync" to syncJson, "outcome" to "UNCHANGED").toString())
+        val ref = m.ref()
+        return WebMailboxCrypto.openBlob(ref.id, ref.key, blob).then { opened ->
+            // Applied to the state as it is when the decryption finished (other edits may have happened meanwhile).
+            val r = AutoUpdate.received(data, sync(syncJson), personId, id, opened?.seq ?: 0, opened?.payload, etag, nowMs.toLong())
+            set(r.data)
+            obj("sync" to syncText(r.state), "outcome" to r.outcome.name).toString()
+        }
+    }
+
+    /** 304 / 404 / no answer ([busy]: 429, 5xx) for mailbox [id]: the new SyncState JSON. */
+    fun notModified(syncJson: String?, id: String, nowMs: Double): String = syncText(AutoUpdate.notModified(sync(syncJson), id, nowMs.toLong()))
+    fun missing(syncJson: String?, id: String, nowMs: Double): String = syncText(AutoUpdate.missing(sync(syncJson), id, nowMs.toLong()))
+    fun checkFailed(syncJson: String?, id: String, nowMs: Double, busy: Boolean): String = syncText(AutoUpdate.failed(sync(syncJson), id, nowMs.toLong(), busy))
+
+    /** Drops checks of mailboxes no friend has any more. */
+    fun pruneSync(syncJson: String?): String = syncText(AutoUpdate.prune(sync(syncJson), data))
+
     // ---- backup
 
     /**
@@ -803,6 +924,10 @@ class WebCore(stateJson: String?) {
 }
 
 /** Frames of an animated QR ([ShareFrames.Encoder]) over a format-4 payload. */
+/** A sealed upload for mailbox [id] (PUT with `Bearer` [token]); [seq], [crc], [size] go back into [WebCore.uploadResult]. */
+@JsExport
+class PreparedUpload(val id: String, val token: String, val seq: Double, val crc: Double, val size: Int, val blob: ByteArray)
+
 @JsExport
 class FrameEncoder(payload: ByteArray) {
     private val encoder = ShareFrames.Encoder(payload)

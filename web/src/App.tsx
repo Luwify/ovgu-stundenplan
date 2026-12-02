@@ -10,6 +10,7 @@ import { Detail, type DetailActions } from './components/Detail'
 import { ManualEditor, PersonalEditor, PickDates, SubjectEditor } from './components/Editors'
 import { HiddenScreen } from './components/Hidden'
 import { IcsDialog } from './components/IcsDialog'
+import { ShareFileUpdates } from './components/AutoUpdates'
 import { FriendDialog, ShareNameChoice } from './components/FriendDialogs'
 import { MenuButton } from './components/Menu'
 import { Snackbar } from './components/Snackbar'
@@ -125,6 +126,10 @@ export function App({ model }: { model: Model }) {
   const [qrName, setQrName] = useState<string | null>(null)
   const [shareAs, setShareAs] = useState<{ person: PersonInfo; how: 'file' | 'qr' } | null>(null)
   const [pending, setPending] = useState<Pending | null>(null)
+  const [pendingReceive, setPendingReceive] = useState(false)
+  /** My QR while sending is on: with my mailbox or not (null = not offered). */
+  const [qrUpdates, setQrUpdates] = useState<boolean | null>(null)
+  const [askFileUpdates, setAskFileUpdates] = useState(false)
   const [restore, setRestore] = useState<{ text: string; exportedAt: string | null; people: number } | null>(null)
   const [nameFor, setNameFor] = useState<null | (() => void)>(null)
   const [friendMenu, setFriendMenu] = useState(false)
@@ -256,6 +261,7 @@ export function App({ model }: { model: Model }) {
     const peek = core.peekShare(data)
     if ('error' in peek) return model.notify(peek.error === 'tooNew' ? t('share_too_new') : t('share_broken'))
     if (peek.own) return model.notify(t('share_own'))
+    setPendingReceive(false)
     setPending({ data, peek })
   }
 
@@ -274,6 +280,8 @@ export function App({ model }: { model: Model }) {
     const p = pending
     setPending(null)
     if (!p) return
+    // "Automatische Updates empfangen" ticked: on before the snapshot, so an undo of the import keeps it.
+    if (p.peek.updates === 'offer' && pendingReceive) { core.setReceive(true); await model.commit() }
     const before = model.snapshot()
     const r = core.importShare(p.data)
     if ('error' in r) return model.notify(r.error === 'own' ? t('share_own') : r.error === 'tooNew' ? t('share_too_new') : t('share_broken'))
@@ -291,8 +299,10 @@ export function App({ model }: { model: Model }) {
     setNameFor(() => then)
   }
 
-  const shareFile = (id: string) => {
-    const bytes = core.shareFile(id)
+  /** [withUpdates] undefined: my plan asks first while sending is on ("Mit automatischen Updates"). */
+  const shareFile = (id: string, withUpdates?: boolean) => {
+    if (id === ME && withUpdates === undefined && core.canShareUpdates()) return setAskFileUpdates(true)
+    const bytes = id === ME ? core.myShareFile(withUpdates === true) : core.shareFile(id)
     if (!bytes) return model.notify(t('no_plan_to_share'))
     void shareOrSave(bytes, core.shareFileName(id), MIME).then((r) => {
       if (r === 'saved') model.notify(t('file_shared_download', core.shareFileName(id)))
@@ -448,7 +458,7 @@ export function App({ model }: { model: Model }) {
       onReorder={(ids) => { core.edit.reorderFriends(ids); void model.commit() }}
       onAdd={() => { setDrawer(false); setAdding(true) }}
       onShareFile={() => { setDrawer(false); withName(() => shareFile(ME)) }}
-      onQr={() => { setDrawer(false); withName(() => setQrFor(ME)) }}
+      onQr={() => { setDrawer(false); withName(() => { setQrUpdates(core.canShareUpdates() ? true : null); setQrFor(ME) }) }}
     />
   )
 
@@ -721,6 +731,13 @@ export function App({ model }: { model: Model }) {
         >
           <p>{t('friend_confirm_stand', dateShort(pending.peek.planDate))}</p>
           <p class="muted">{t('friend_shared_on', dateShort(pending.peek.exportedOn))}</p>
+          {pending.peek.updates === 'on' && <p>{t('friend_confirm_updating')}</p>}
+          {pending.peek.updates === 'offer' && (
+            <label class="check-row" data-testid="receive-updates">
+              <input type="checkbox" checked={pendingReceive} onChange={(e) => setPendingReceive((e.target as HTMLInputElement).checked)} />
+              <span class="switch-text"><span>{t('friend_confirm_receive')}</span><span class="muted small">{t('friend_confirm_receive_hint')}</span></span>
+            </label>
+          )}
         </Dialog>
       )}
 
@@ -753,6 +770,16 @@ export function App({ model }: { model: Model }) {
           onRename={(name) => { core.edit.renameFriend(person.id, name); setFriendMenu(false); void model.commit() }}
           onDelete={() => void deleteFriend()}
           onClose={() => setFriendMenu(false)}
+          status={core.updateStatus(model.stored.sync, person.id)}
+          checking={model.autoSync?.checking ?? false}
+          onCheck={() => void model.autoSync?.checkNow(person.id)}
+        />
+      )}
+
+      {askFileUpdates && (
+        <ShareFileUpdates
+          onShare={(on) => { setAskFileUpdates(false); if (on) void model.autoSync?.sendNow().then(() => shareFile(ME, true)); else shareFile(ME, false) }}
+          onClose={() => setAskFileUpdates(false)}
         />
       )}
 
@@ -766,7 +793,7 @@ export function App({ model }: { model: Model }) {
       )}
 
       {qrFor && (() => {
-        const payload = qrFor !== ME && qrName ? core.edit.qrPayloadAs(qrFor, qrName) : core.qrPayload(qrFor)
+        const payload = qrFor === ME ? core.myQrPayload(qrUpdates === true) : qrName ? core.edit.qrPayloadAs(qrFor, qrName) : core.qrPayload(qrFor)
         const p = people.find((x) => x.id === qrFor)
         if (!payload) { setQrFor(null); model.notify(t('no_plan_to_share')); return null }
         const name = qrFor === ME ? core.shareIdentity().name ?? '' : qrName ?? p?.sharedName ?? ''
@@ -778,8 +805,10 @@ export function App({ model }: { model: Model }) {
             stand={stand ? dateShort(stand) : null}
             mode={model.stored.qrMode}
             onMode={(m) => { model.stored.qrMode = m; model.emit(); void save({ qrMode: m }) }}
-            onShareFile={() => { const p = people.find((x) => x.id === qrFor); if (qrFor !== ME && p) sendForward(p, 'file', qrName ?? p.sharedName); else shareFile(qrFor) }}
-            onClose={() => { setQrFor(null); setQrName(null) }}
+            onShareFile={() => { const p = people.find((x) => x.id === qrFor); if (qrFor !== ME && p) sendForward(p, 'file', qrName ?? p.sharedName); else shareFile(qrFor, qrUpdates === true) }}
+            onClose={() => { setQrFor(null); setQrName(null); setQrUpdates(null) }}
+            withUpdates={qrFor === ME ? qrUpdates : null}
+            onUpdates={(on) => { if (on) void model.autoSync?.sendNow(); setQrUpdates(on) }}
           />
         )
       })()}

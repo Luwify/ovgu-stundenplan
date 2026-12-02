@@ -2,11 +2,14 @@ import { render } from 'preact'
 import { App } from './App'
 import { Model } from './model'
 import { loadAll } from './store'
+import { AutoSync } from './sync'
 import './styles.css'
 
 async function start() {
   const model = new Model(await loadAll())
+  model.autoSync = new AutoSync(model)
   render(<App model={model} />, document.getElementById('app')!)
+  model.autoSync.start()
   registerServiceWorker(model)
 }
 

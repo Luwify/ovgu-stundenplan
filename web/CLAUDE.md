@@ -46,7 +46,16 @@ working here). Not here: the APK updater (the service worker is the updater), th
 - Offline: `src/sw.template.js` -> `dist/sw.js` (vite.config.ts fills in the file list and a content hash). Cache first,
   same origin only, `ignoreVary`. A new version waits; the banner's "Neu laden" sends skipWaiting and reloads (only
   then: the first install's clients.claim must not reload the page).
-- No external requests at runtime (CSP `default-src 'self'`), no tracking.
+- Automatic updates (`sync.ts`, `components/AutoUpdates.tsx`): the rules and the crypto are `:core` (`AutoUpdate`,
+  `WebMailboxCrypto` = WebCrypto AES-GCM, JVM-compatible); WebCore takes the device-local `SyncState` JSON from the
+  caller (`store.ts` key `sync`, not in the backup) because an undo replaces the WebCore object; `sync.ts` checks that
+  the object is still the same before storing what a decrypt gave. Requests: `cache: 'no-store'`, `credentials:
+  'omit'`, `redirect: 'error'`, no referrer, GET as a simple CORS request (ETag in the query, no preflight). Triggers:
+  10 s after a commit (`Model.onCommit`), page visible (send, then check), page hidden (send now, `keepalive`).
+- Server: `MAILBOX_URL` at build time (default the Worker; bare https origin, or http://127.0.0.1/localhost), compiled
+  in as `__MAILBOX_ORIGIN__` and added to the CSP's `connect-src` by vite.config.ts. Nothing else is contacted
+  (CSP `default-src 'self'`), no tracking; with both switches off no request at all. The Worker's `ALLOWED_ORIGINS`
+  must contain the Pages origin (https://luwify.github.io).
 
 ## Layout (never detect the device by user agent: iPadOS Safari reports a Mac)
 - `min-width: 1000px` -> people list as a sidebar (iPad landscape); narrower -> drawer (menu button, Escape closes).
@@ -71,6 +80,10 @@ working here). Not here: the APK updater (the service worker is the updater), th
   dropdown, landscape fit, about screens, snackbar swipe, shortcuts). After Playwright, `e2e.sh` reads the web's backups
   with the JVM (`qrTool backup`): `full-roundtrip-*.json` must give the summary of `android-backup-full.json`
   (every kind of edit, from `CompatEdits`), `web-edits-*.json` (made through the UI) must hold every new data type.
+  `updates.spec.ts` (WebKit iPad Pro 11 + Chromium): two browser contexts and a fake mailbox via `context.route` (the
+  Worker's rules); `e2e.sh` then opens the web's uploaded blobs with the JVM (`qrTool mailbox`, key from the web's
+  share file). The spec blocks service workers (Playwright's WebKit doesn't route requests of a controlled page), and
+  WebKit can't fulfill a routed 304, so the 304 path runs in Chromium.
 - Playwright projects: WebKit iPad (gen 7) and iPad Pro 11 in landscape and portrait, Split View third (375) and half
   (597), iPhone 13; Chromium Pixel 7. The service worker test (offline, update banner) runs in Chromium only.
 - Fake camera: getUserMedia returns a canvas stream cycling through ZXing images. Playwright's Linux WebKit doesn't
